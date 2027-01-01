@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwind from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 export default defineConfig({
+  envDir: process.env.VITE_NEON_AUTH_URL === "" ? false : undefined,
   plugins: [
     react(),
     tailwind(),

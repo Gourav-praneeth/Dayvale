@@ -4,6 +4,7 @@ import { createServer } from "vite";
 import assert from "node:assert/strict";
 process.env.VITE_NEON_AUTH_URL = "https://dayvaletest.neon.tech/neondb/auth";
 const vite = await createServer({
+  envDir: false,
   server: { host: "127.0.0.1", port: 4184, strictPort: true },
 });
 await vite.listen();
@@ -83,6 +84,8 @@ try {
             data: payload,
             version: base + 1,
             role: "owner",
+            shared: false,
+            owner: "person@example.test",
           });
           ops.set(operation, base + 1);
         }

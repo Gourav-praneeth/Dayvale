@@ -4,7 +4,7 @@ const colors = [
   ["#accfe8", "#fff0d2", "#acb6cd", "#899fbc", "#66929c", "#457787", "#24536a"],
   ["#b6acd9", "#ffdebf", "#c493a0", "#a380a6", "#766f98", "#4a5776", "#283955"],
   ["#273553", "#988fb8", "#777999", "#61638b", "#484c77", "#323958", "#1b2844"],
-];
+] as const;
 export function Scene({ hour }: { hour: number }) {
   const phase = hour < 5 || hour >= 21 ? 3 : hour < 11 ? 0 : hour < 17 ? 1 : 2;
   const [sky, haze, far, rock, hill, pine, near] = colors[phase];

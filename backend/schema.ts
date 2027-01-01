@@ -37,7 +37,7 @@ export const grants = planner.table(
       .notNull()
       .references(() => items.id, { onDelete: "cascade" }),
     recipient: text().notNull(),
-    permission: text().notNull(),
+    permission: text().$type<"view" | "edit">().notNull(),
   },
   (g) => [
     primaryKey({ columns: [g.item, g.recipient] }),

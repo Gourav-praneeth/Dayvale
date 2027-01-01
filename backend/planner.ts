@@ -1,7 +1,8 @@
+import { requestFor, type Responses } from "../src/contracts/api.ts";
 import { and, eq, or, isNotNull, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { members, grants, receipts, items, garbage } from "./schema.ts";
-import { validate, type Entry } from "../src/model.ts";
+import type { Entry } from "../src/model.ts";
 export interface Files {
   put(path: string, data: string): Promise<void>;
   get(path: string): Promise<string>;
@@ -23,27 +24,24 @@ function invalid(): never {
 function conflict(): never {
   throw new Problem(409, "Version conflict");
 }
+function parseCommand(name: string, input: unknown) {
+  try {
+    return requestFor(name, input);
+  } catch {
+    invalid();
+  }
+}
 const userTable = sql`neon_auth."user" u`;
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
-type RequestData = {
-  key?: string;
-  address?: string;
-  permission?: string;
-  payload?: Entry;
-  operation?: string;
-  deleting?: boolean;
-  personal?: boolean;
-  base?: number;
-  known?: Record<string, number>;
-};
 export async function planner<Q extends PgQueryResultHKT>(
   db: PgDatabase<Q>,
   files: Files,
   me: string,
-  action: string,
-  body: RequestData,
-) {
-  if (!body || typeof body !== "object" || !idPattern.test(me)) invalid();
+  name: string,
+  input: unknown,
+): Promise<Responses[keyof Responses]> {
+  if (!idPattern.test(me)) invalid();
+  const { action, body } = parseCommand(name, input);
   // Only verified users from the same Auth branch can access an invited address.
   const [member] = await db
     .select({ email: members.email })
@@ -57,7 +55,9 @@ export async function planner<Q extends PgQueryResultHKT>(
       .select({
         id: items.id,
         owner: sql<string>`u.email`,
-        role: sql<string>`case when ${items.account}=${me} then 'owner' else ${grants.permission} end`,
+        role: sql<
+          "owner" | "view" | "edit"
+        >`case when ${items.account}=${me} then 'owner' else ${grants.permission} end`,
         shared: sql<boolean>`exists(select 1 from ${grants} g where g.item=${items.id})`,
         data: sql<Entry | null>`case when (${JSON.stringify(body.known ?? {})}::jsonb ->> ${items.id}) = ${items.version}::text then null else ${items.data} end`,
         version: items.version,
@@ -86,7 +86,6 @@ export async function planner<Q extends PgQueryResultHKT>(
   }
   if (action === "share") {
     const { key, address, permission } = body;
-    if (!key || typeof key !== "string") invalid();
     return db.transaction(async (tx) => {
       const [item] = await tx
         .select()
@@ -101,12 +100,6 @@ export async function planner<Q extends PgQueryResultHKT>(
         .for("update");
       if (!item || item.data.kind === "Profile") deny();
       if (address !== undefined) {
-        if (
-          typeof address !== "string" ||
-          !permission ||
-          !["remove", "view", "edit"].includes(permission)
-        )
-          invalid();
         const [recipient] = await tx
           .select({ id: sql<string>`u.id::text` })
           .from(userTable)
@@ -143,24 +136,6 @@ export async function planner<Q extends PgQueryResultHKT>(
     });
   }
   const { payload, base, operation, personal, deleting } = body;
-  if (
-    action !== "write" ||
-    !payload ||
-    typeof payload.id !== "string" ||
-    !idPattern.test(payload.id) ||
-    !operation ||
-    typeof operation !== "string" ||
-    !/^([\da-f]{8}-)([\da-f]{4}-){3}[\da-f]{12}$/i.test(operation) ||
-    !Number.isSafeInteger(base) ||
-    typeof personal !== "boolean" ||
-    typeof deleting !== "boolean"
-  )
-    invalid();
-  try {
-    validate(payload);
-  } catch {
-    invalid();
-  }
   if (payload.kind === "Profile" && payload.id !== me) deny();
   const { image, ...rest } = payload;
   if (image && payload.kind !== "Goal") invalid();

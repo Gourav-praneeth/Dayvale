@@ -30,7 +30,7 @@ export function sample(): Entry[] {
         logs: Object.fromEntries(
           Array.from({ length: 7 }, (_, n) => [
             shift(d, n - 6),
-            n === 6 ? [4, 1, 0][i] : (n + i) % 3 ? (i ? 1 : 8) : 0,
+            n === 6 ? ([4, 1, 0][i] ?? 0) : (n + i) % 3 ? (i ? 1 : 8) : 0,
           ]),
         ),
       }),

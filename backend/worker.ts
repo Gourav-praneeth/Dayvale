@@ -3,15 +3,8 @@ import { Pool } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { AwsClient } from "aws4fetch";
 import { planner, Problem, type Files } from "./planner.ts";
-export type Env = {
-  DATABASE_URL: string;
-  NEON_AUTH_BASE_URL: string;
-  NEON_AUTH_JWKS_URL: string;
-  AWS_ACCESS_KEY_ID: string;
-  AWS_SECRET_ACCESS_KEY: string;
-  AWS_ENDPOINT_URL_S3: string;
-  AWS_REGION: string;
-};
+import type { WorkerEnv } from "../src/contracts/environment.ts";
+export type Env = WorkerEnv;
 export function storage(env: Env): Files {
   const request = async (
     path: string,
@@ -44,7 +37,7 @@ export function storage(env: Env): Files {
     async put(path, image) {
       let bytes: Uint8Array<ArrayBuffer>;
       try {
-        bytes = Uint8Array.from(atob(image.split(",")[1]), (x) =>
+        bytes = Uint8Array.from(atob(image.split(",")[1] ?? ""), (x) =>
           x.charCodeAt(0),
         );
       } catch {

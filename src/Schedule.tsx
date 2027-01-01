@@ -36,7 +36,8 @@ export function Reminders({
       ...Object.fromEntries(
         Object.entries(state).filter(
           ([k]) =>
-            k.split("/")[1] >= shift(new Date().toISOString().slice(0, 10), -3),
+            (k.split("/")[1] ?? "") >=
+            shift(new Date().toISOString().slice(0, 10), -3),
         ),
       ),
       [id]: value,
@@ -186,7 +187,7 @@ export function Schedule({
                 }}
               >
                 {Number(d.slice(-2))}
-                {!!items.length && (
+                {items[0] && (
                   <small>
                     {items.length} · {items[0].title}
                   </small>

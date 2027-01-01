@@ -163,7 +163,19 @@ export function habit(e: Entry, day: string, week = 1) {
 }
 export const isDate = (s: string) =>
   typeof s === "string" && /^\d{4}-\d\d-\d\d$/.test(s) && !isNaN(+parseISO(s));
-export function legacy(x: any): Entry[] {
+type LegacyDay = {
+  tasks?: { text: string; done?: boolean }[];
+  plans?: { text: string }[];
+  checks?: Record<string, boolean>;
+  journal?: string;
+  mood?: number;
+};
+type LegacyFile = {
+  habits: { id: string; text: string }[];
+  goals: { text: string; value: number }[];
+  days: Record<string, LegacyDay>;
+};
+export function legacy(x: LegacyFile): Entry[] {
   if (
     !x ||
     !Array.isArray(x.habits) ||
@@ -174,7 +186,7 @@ export function legacy(x: any): Entry[] {
   )
     throw Error("Choose a Planner JSON export.");
   const entries: Entry[] = [];
-  const add = (kind: Kind, t: any, day = date()) => {
+  const add = (kind: Kind, t: { text: string }, day = date()) => {
     if (typeof t.text !== "string" || !t.text.trim())
       throw Error("Missing title");
     const e = { ...fresh(kind, day), title: t.text };
@@ -191,7 +203,7 @@ export function legacy(x: any): Entry[] {
     if (!Number.isFinite(g.value)) throw Error("Invalid goal progress");
     add("Goal", g, "").progress = g.value;
   }
-  for (const [s, r] of Object.entries<any>(x.days)) {
+  for (const [s, r] of Object.entries(x.days)) {
     if (
       !r ||
       typeof r !== "object" ||
@@ -199,7 +211,7 @@ export function legacy(x: any): Entry[] {
       (r.tasks !== undefined &&
         (!Array.isArray(r.tasks) ||
           r.tasks.some(
-            (t: any) => t.done !== undefined && typeof t.done !== "boolean",
+            (t) => t.done !== undefined && typeof t.done !== "boolean",
           ))) ||
       (r.plans !== undefined && !Array.isArray(r.plans)) ||
       (r.checks !== undefined &&
@@ -219,7 +231,7 @@ export function legacy(x: any): Entry[] {
     if (!isDate(day)) throw Error("Invalid date " + s);
     for (const t of r.tasks || []) add("Task", t, day).done = !!t.done;
     for (const t of r.plans || []) add("Event", t, day);
-    if (r.journal || r.mood >= 0)
+    if (r.journal || (r.mood ?? -1) >= 0)
       Object.assign(add("Journal", { text: "Reflection" }, day), {
         note: r.journal,
         mood: r.mood,

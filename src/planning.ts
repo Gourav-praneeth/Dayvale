@@ -120,7 +120,7 @@ export function instant(day: string, time: string, zone: string) {
   const choices = [target - 86400000, target + 86400000]
     .map((t) => target + t - local(t))
     .sort((a, b) => a - b);
-  return choices.find((t) => local(t) === target) ?? choices[1];
+  return choices.find((t) => local(t) === target) ?? Math.max(...choices);
 }
 export function alerts(
   entries: Entry[],

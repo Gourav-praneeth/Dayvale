@@ -1,3 +1,4 @@
+import type { Grant, Permission } from "./contracts/api";
 import { createRoot } from "react-dom/client";
 import { useState, useEffect, useMemo, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -120,12 +121,13 @@ function Root() {
       if (event.key === cacheKey && event.newValue !== event.oldValue)
         void restore();
     };
-    void restore();
-    window.addEventListener("online", restore);
+    const reconnect = () => void restore();
+    reconnect();
+    window.addEventListener("online", reconnect);
     window.addEventListener("storage", changed);
     return () => {
       cancelled = true;
-      window.removeEventListener("online", restore);
+      window.removeEventListener("online", reconnect);
       window.removeEventListener("storage", changed);
     };
   }, []);
@@ -192,7 +194,7 @@ function App({ user }: { user: string }) {
       label: string;
     }>(),
     [message, setMessage] = useState(""),
-    [grants, permit] = useState<any[]>([]),
+    [grants, permit] = useState<Grant[]>([]),
     [setup, setSetup] = useState(false);
   const zoneLabel =
     profile.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -380,7 +382,7 @@ function App({ user }: { user: string }) {
       setSetup(true);
       if (!rows.length && cloud) show("Settings");
     }
-  }, [!!rows, ready]);
+  }, [rows, ready, setup]);
   useEffect(() => {
     if (!message) return;
     const t = setTimeout(() => tell(""), undo ? 12000 : 5500);
@@ -388,7 +390,7 @@ function App({ user }: { user: string }) {
   }, [message, undo]);
   useEffect(() => {
     const handler = (e: PromiseRejectionEvent) => {
-      report(e.reason);
+      tell(String(e.reason));
       e.preventDefault();
     };
     window.addEventListener("unhandledrejection", handler);
@@ -420,7 +422,7 @@ function App({ user }: { user: string }) {
     const next = nextTask(t);
     if (!next) return;
     next.id = await stableId("repeat", t.id);
-    if (!(await db.rows.get(next.id))) return next;
+    return (await db.rows.get(next.id)) ? undefined : next;
   };
   const batch: Batch = async (items, action, d, blocks = false, pin) => {
     if (!items.length) return;
@@ -478,7 +480,9 @@ function App({ user }: { user: string }) {
       after,
       label +
         " · " +
-        (items.length === 1 ? items[0].title : items.length + " tasks"),
+        (items.length === 1 && items[0]
+          ? items[0].title
+          : items.length + " tasks"),
     );
   };
   const toggle = async (t: Entry) => {
@@ -503,7 +507,7 @@ function App({ user }: { user: string }) {
     if (!t.done && !profile.quiet) tell("Completed · " + t.title);
   };
   const nav = sections.map((s, i) => {
-    const I = icons[i];
+    const I = icons[i] ?? Menu;
     return (
       <button
         aria-label={s}
@@ -984,15 +988,23 @@ function App({ user }: { user: string }) {
   };
   const reorder = (from: number, to: number) => {
     const w = [...layout];
-    w.splice(to, 0, w.splice(from, 1)[0]);
+    const [moved] = w.splice(from, 1);
+    if (!moved) return;
+    w.splice(to, 0, moved);
     arrange(w);
   };
-  const sharing = async (address?: string, permission?: string) => {
+  const sharing = async (address?: string, permission?: Permission) => {
     if (!editing) return;
     try {
       if (find(editing)?.dirty) throw Error("Sync this item before sharing.");
       permit(
-        await rpc(user, "share", { key: editing.id, address, permission }),
+        await rpc(
+          user,
+          "share",
+          address && permission
+            ? { key: editing.id, address, permission }
+            : { key: editing.id },
+        ),
       );
       show("Share");
       await db.syncing;
@@ -1029,7 +1041,7 @@ function App({ user }: { user: string }) {
         !review
       ) {
         ev.preventDefault();
-        open("Task");
+        edit(fresh("Task", day));
       }
     }
     window.addEventListener("keydown", capture);
@@ -1053,6 +1065,7 @@ function App({ user }: { user: string }) {
       if (k.startsWith("draft-" + user + "-")) localStorage.removeItem(k);
     location.replace("/");
   };
+  const [lastShared, remember] = useState("");
   useEffect(() => {
     if (!editing || !rows || !cloud) return;
     if (!rows.some((r) => r.id === editing.id) && editing.id === lastShared) {
@@ -1060,11 +1073,14 @@ function App({ user }: { user: string }) {
       show("");
       tell("This shared item is no longer available.");
     }
-  }, [rows]);
-  const [lastShared, remember] = useState("");
+  }, [rows, editing, lastShared]);
   useEffect(() => {
-    remember(editing && find(editing)?.shared ? editing.id : "");
-  }, [editing]);
+    remember(
+      editing && rows?.some((r) => r.id === editing.id && r.shared)
+        ? editing.id
+        : "",
+    );
+  }, [editing, rows]);
   if (!rows) return <p>Opening Dayvale…</p>;
   if (!ready)
     return (
@@ -1089,7 +1105,7 @@ function App({ user }: { user: string }) {
           {nav.slice(6)}
         </nav>
         <button className="account" onClick={() => show("Settings")}>
-          <span>{display[0].toUpperCase()}</span>
+          <span>{display.charAt(0).toUpperCase()}</span>
           <div>
             {display}
             <small>{cloud ? "Personal planner" : "Local planner"}</small>
@@ -1501,7 +1517,10 @@ function App({ user }: { user: string }) {
             onSubmit={(ev) => {
               ev.preventDefault();
               const f = new FormData(ev.currentTarget);
-              void sharing(String(f.get("email")), String(f.get("role")));
+              void sharing(
+                String(f.get("email")),
+                f.get("role") === "edit" ? "edit" : "view",
+              );
             }}
           >
             <input

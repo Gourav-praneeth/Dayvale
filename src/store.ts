@@ -1,3 +1,9 @@
+import {
+  responseFor,
+  type Action,
+  type Requests,
+  type Responses,
+} from "./contracts/api";
 import { checkSchedule, personal, retention, same } from "./backup";
 import { mergeChanges, validate } from "./model";
 import Dexie, { type Table } from "dexie";
@@ -6,7 +12,11 @@ import type { Entry, Row } from "./model";
 const url = import.meta.env.VITE_NEON_AUTH_URL;
 export const cloud = url ? createAuthClient(url) : null;
 export const cacheKey = "dayvale-active-" + url;
-export async function rpc(account: string, name: string, args = {}) {
+export async function rpc<K extends Action>(
+  account: string,
+  name: K,
+  args: Requests[K],
+): Promise<Responses[K]> {
   if (!cloud || !navigator.onLine)
     throw Error("Connect to the internet to continue.");
   const { data, error } = await cloud.token();
@@ -25,7 +35,7 @@ export async function rpc(account: string, name: string, args = {}) {
     throw Error("Planner API unavailable. Start the Pages Worker.");
   const result = await response.json();
   if (!response.ok) throw Error(result.message || "Sync failed");
-  return result;
+  return responseFor(name, result);
 }
 export class Planner extends Dexie {
   rows!: Table<Row, string>;
@@ -154,7 +164,7 @@ export class Planner extends Dexie {
     this.report("Syncing");
     const stale = new Set<string>();
     for (const row of await this.rows.where("dirty").above("").toArray()) {
-      if (row.conflict) continue;
+      if (row.conflict || !row.dirty) continue;
       try {
         const version = await rpc(this.account, "write", {
           payload: row.data,
@@ -182,14 +192,15 @@ export class Planner extends Dexie {
     const known = Object.fromEntries(
       cache.filter((r) => !r.dirty && !r.removed).map((r) => [r.id, r.version]),
     );
-    const remote: Row[] = await rpc(this.account, "read", { known });
+    const result = await rpc(this.account, "read", { known });
     const cached = new Map(cache.map((r) => [r.id, r.data]));
-    for (const entry of remote) {
-      if (!entry.data && known[entry.id] === entry.version)
-        entry.data = cached.get(entry.id)!;
-      if (entry.id !== entry.data.id) throw Error("Invalid remote ID");
-      validate(entry.data);
-    }
+    const remote: Row[] = result.map((entry) => {
+      const data =
+        entry.data ??
+        (known[entry.id] === entry.version ? cached.get(entry.id) : undefined);
+      if (!data || data.id !== entry.id) throw Error("Missing remote data");
+      return { ...entry, data: validate(data) };
+    });
     let retry = false;
     const now = new Date().toLocaleString();
     const map = new Map(remote.map((r) => [r.id, r]));
@@ -232,7 +243,7 @@ export class Planner extends Dexie {
         [...map.values()].map((r) => ({ ...r, updated: now })),
       );
     });
-    if (retry) setTimeout(() => this.refresh(), 100);
+    if (retry) setTimeout(() => void this.refresh(), 100);
     localStorage.setItem(cacheKey, this.account);
     this.report(
       (await this.rows.filter((r) => !!r.conflict).count())

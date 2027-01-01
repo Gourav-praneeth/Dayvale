@@ -1,0 +1,32 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.taste-skill/
+*.log
+.DS_Store
+.dev.vars*
+.neon
+.neon/
+.wrangler/
+# Personal exports and device-local data
+Dayvale-*.json
+Planner-*.json
+Dayvale-*.ics
+*.sqlite*
+*.db
+*.pem
+*.key
+*.p12
+*.pfx
+# Disposable test and development output
+coverage/
+playwright-report/
+test-results/
+.browser-profiles/
+.cache/
+*.tsbuildinfo
+
+.git/
+.npmrc
+.aws/
