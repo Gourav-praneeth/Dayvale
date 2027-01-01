@@ -50,19 +50,18 @@ import { cacheKey, cloud, Planner, rpc } from "./store";
 import {
   date,
   shift,
-  kinds,
-  validate,
   defaults,
   fresh,
   percent,
   habit,
-  legacy,
   nextTask,
   type Entry,
   type Kind,
   type Widget,
   type Row,
 } from "./model";
+import { Recovery } from "./Recovery";
+import { profileId, stableId } from "./backup";
 import { sample } from "./demo";
 const sections = [
   "Today",
@@ -89,7 +88,7 @@ const fmt = (d: string, p: string) =>
   d ? format(parseISO(d), p) : "Unscheduled";
 const time = (s?: string) =>
   s ? format(parseISO("2000-01-01T" + s), "h:mm a") : "All day";
-const profileId = (id: string) => (id === "local" ? "local-profile" : id);
+
 function Root() {
   const [user, userSet] = useState(cloud ? "" : "local"),
     [error, err] = useState("");
@@ -185,7 +184,12 @@ function App({ user }: { user: string }) {
     [filter, filterBy] = useState("All"),
     [query, search] = useState(""),
     [cal, mode] = useState("Month"),
-    [message, tell] = useState(""),
+    [undo, setUndo] = useState<{
+      before: Row[];
+      after: Row[];
+      label: string;
+    }>(),
+    [message, setMessage] = useState(""),
     [grants, permit] = useState<any[]>([]),
     [setup, setSetup] = useState(false);
   const localNow = profile.zone
@@ -242,6 +246,15 @@ function App({ user }: { user: string }) {
       .filter((e) => percent(e) === 100)
       .map((e) => e.title + " · Goal reached"),
   ];
+  const tell = (text: string) => {
+    setUndo(undefined);
+    setMessage(text);
+  };
+  const localEdit = async (before: Row[], after: Row[], label: string) => {
+    await db.localChange(before, after);
+    setUndo({ before, after, label });
+    setMessage(label);
+  };
   const report = (e: unknown) => tell(String(e));
   const save = async (e: Entry, remove = false) => {
     if (
@@ -257,9 +270,42 @@ function App({ user }: { user: string }) {
       journal.some((t) => t.day === e.day && t.id !== e.id)
     )
       throw Error("Open the existing reflection for this day.");
+    const old = find(e);
+    if (!cloud) {
+      if (remove) {
+        if (!old) throw Error("Entry unavailable.");
+        return localEdit(
+          [old],
+          [
+            {
+              id: old.id,
+              data: old.data,
+              version: 0,
+              removed: true,
+              deletedAt: Date.now(),
+            },
+          ],
+          "Moved to Trash",
+        );
+      }
+      const result = { id: e.id, data: e, version: 0 };
+      if (
+        old &&
+        (old.data.day !== e.day ||
+          old.data.time !== e.time ||
+          old.data.end !== e.end ||
+          old.data.blockDay !== e.blockDay)
+      ) {
+        return localEdit([old], [result], "Rescheduled · " + e.title);
+      }
+      await db.localChange(old ? [old] : [], [result]);
+      return;
+    }
     await db.save(e, remove);
   };
   useEffect(() => {
+    void db.cleanup();
+    const cleanup = setInterval(() => void db.cleanup(), 3600000);
     db.notify = () => setStatus(db.status);
     const sync = () => {
       network(navigator.onLine);
@@ -281,6 +327,7 @@ function App({ user }: { user: string }) {
     window.addEventListener("focus", sync);
     return () => {
       clearInterval(interval);
+      clearInterval(cleanup);
       window.removeEventListener("pointerdown", activity);
       window.removeEventListener("keydown", activity);
       window.removeEventListener("online", sync);
@@ -297,9 +344,9 @@ function App({ user }: { user: string }) {
   }, [!!rows, ready]);
   useEffect(() => {
     if (!message) return;
-    const t = setTimeout(() => tell(""), 5500);
+    const t = setTimeout(() => tell(""), undo ? 12000 : 5500);
     return () => clearTimeout(t);
-  }, [message]);
+  }, [message, undo]);
   useEffect(() => {
     const handler = (e: PromiseRejectionEvent) => {
       report(e.reason);
@@ -329,11 +376,27 @@ function App({ user }: { user: string }) {
         : shift(day, n * (screen === "Calendar" && cal === "Week" ? 7 : 1)),
     );
   const toggle = async (t: Entry) => {
-    await save({ ...t, done: !t.done });
-    if (!t.done && !find(t)?.shared && !tasks.some((x) => x.source === t.id)) {
-      const next = nextTask(t);
-      if (next) await save(next);
+    const old = find(t);
+    if (!old) return;
+    const completed = { ...t, done: !t.done };
+    const next =
+      !t.done && !old.shared && !tasks.some((x) => x.source === t.id)
+        ? nextTask(t)
+        : undefined;
+    if (next) next.id = await stableId("repeat", t.id);
+    if (!cloud) {
+      const after: Row[] = [{ id: t.id, data: completed, version: 0 }];
+      if (next && !(await db.rows.get(next.id)))
+        after.push({ id: next.id, data: next, version: 0 });
+      await localEdit(
+        [old],
+        after,
+        (t.done ? "Reopened" : "Completed") + " · " + t.title,
+      );
+      return;
     }
+    await save(completed);
+    if (next) await save(next);
     if (!t.done && !profile.quiet) tell("Completed · " + t.title);
   };
   const nav = sections.map((s, i) => {
@@ -792,74 +855,6 @@ function App({ user }: { user: string }) {
     show("");
     tell("Planner saved");
   };
-  const importFile = async (f: File) => {
-    const raw = await f.text(),
-      x = JSON.parse(raw);
-    const items: Entry[] = x.dayvale === 1 ? x.entries : legacy(x);
-    items.forEach(validate);
-    if (
-      !Array.isArray(items) ||
-      items.some(
-        (e) =>
-          !e ||
-          !/^([a-f0-9]{8}-)([a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(e.id) ||
-          !kinds.includes(e.kind as any) ||
-          typeof e.title !== "string" ||
-          typeof e.day !== "string" ||
-          typeof e.id !== "string",
-      )
-    )
-      throw Error("Invalid backup");
-    const bytes = await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(raw),
-    );
-    const token = Array.from(new Uint8Array(bytes), (v) =>
-      v.toString(16).padStart(2, "0"),
-    )
-      .join("")
-      .slice(0, 20);
-    if (x.dayvale !== 1)
-      items.forEach((e, i) => {
-        e.id =
-          token.slice(0, 8) +
-          "-" +
-          token.slice(8, 12) +
-          "-4" +
-          token.slice(13, 16) +
-          "-8" +
-          token.slice(17) +
-          "-" +
-          i.toString(16).padStart(12, "0");
-      });
-    if (
-      confirm(
-        "Import privately? " +
-          kinds
-            .map((k) => k + " × " + items.filter((e) => e.kind === k).length)
-            .join(", ") +
-          ". Existing IDs will be skipped.",
-      )
-    )
-      await replace(items);
-  };
-  const exportFile = () => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(
-      new Blob(
-        [
-          JSON.stringify({
-            dayvale: 1,
-            entries: own.filter((e) => e.kind !== "Profile"),
-          }),
-        ],
-        { type: "application/json" },
-      ),
-    );
-    a.download = "Dayvale-" + today + ".json";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
   const reorder = (from: number, to: number) => {
     const w = [...layout];
     w.splice(to, 0, w.splice(from, 1)[0]);
@@ -1263,24 +1258,17 @@ function App({ user }: { user: string }) {
             <button className="primary">Save settings</button>
           </form>
           <hr />
-          <h3>Planner data</h3>
-          <p>
-            {cloud
-              ? "Export personal entries before changing devices."
-              : "Saved only in this browser. Export regularly to keep a backup."}
-          </p>
-          <button onClick={exportFile}>Export personal entries</button>
-          <label>
-            Import Planner or Dayvale JSON
-            <input
-              type="file"
-              accept=".json"
-              onChange={(ev) => {
-                const f = ev.target.files?.[0];
-                if (f) void importFile(f);
+          {rows && (
+            <Recovery
+              db={db}
+              rows={rows}
+              profile={profile}
+              close={(message) => {
+                show("");
+                tell(message);
               }}
             />
-          </label>
+          )}
           {!all.some((r) => r.data.kind !== "Profile") && (
             <button onClick={() => replace(sample())}>Load example week</button>
           )}
@@ -1337,7 +1325,21 @@ function App({ user }: { user: string }) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
         >
-          {message}
+          <span>{message}</span>
+          {undo && (
+            <button
+              onClick={async () => {
+                try {
+                  await db.localChange(undo.after, undo.before);
+                  tell("Undone");
+                } catch (e) {
+                  report(e);
+                }
+              }}
+            >
+              Undo
+            </button>
+          )}
         </motion.div>
       )}
     </>

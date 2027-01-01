@@ -1,3 +1,4 @@
+import { checkSchedule, personal, retention, same } from "./backup";
 import { mergeChanges, validate } from "./model";
 import Dexie, { type Table } from "dexie";
 import { createAuthClient } from "@neon/auth";
@@ -40,6 +41,72 @@ export class Planner extends Dexie {
   report(s: string) {
     this.status = s;
     this.notify();
+  }
+  async cleanup(now = Date.now()) {
+    if (cloud) return;
+    await this.rows
+      .filter(
+        (r) =>
+          !!r.removed &&
+          (r.deletedAt === undefined ||
+            (r.deletedAt > 0 && now - r.deletedAt >= retention)),
+      )
+      .modify((r) => {
+        // Older versions kept deleted rows without a timestamp.
+        r.deletedAt ??= now;
+        if (now - r.deletedAt >= retention) {
+          r.data = { id: r.id, kind: r.data.kind, title: "", day: "" };
+          delete r.baseData;
+          r.deletedAt = 0;
+        }
+      });
+  }
+  async applyImport(snapshot: Row[], entries: Entry[]) {
+    await this.transaction("rw", this.rows, async () => {
+      if (!same(snapshot, await this.rows.toArray()))
+        throw Error("Planner changed. Reopen the backup for a fresh preview.");
+      const previous = new Map(snapshot.map((r) => [r.id, r]));
+      await this.rows.bulkPut(
+        entries.map((e) => {
+          const old = previous.get(e.id);
+          if (cloud && old && e.kind !== "Profile")
+            throw Error("Cloud entry already exists.");
+          return {
+            id: e.id,
+            data: validate(e),
+            version: old?.version || 0,
+            ...(cloud
+              ? {
+                  dirty: crypto.randomUUID(),
+                  baseData: old?.baseData || old?.data,
+                }
+              : {}),
+          };
+        }),
+      );
+    });
+    if (cloud) void this.refresh();
+  }
+  async localChange(before: Row[], after: Row[]) {
+    if (cloud) throw Error("Local recovery only.");
+    await this.transaction("rw", this.rows, async () => {
+      const rows = await this.rows.toArray();
+      const active = new Map(rows.map((r) => [r.id, r]));
+      const affected = new Set([...before, ...after].map((r) => r.id));
+      const expected = new Map(before.map((r) => [r.id, r]));
+      for (const id of affected) {
+        if (!same(active.get(id), expected.get(id)))
+          throw Error("This item has changed. Reopen it before trying again.");
+        active.delete(id);
+      }
+      for (const row of after) {
+        validate(row.data);
+        active.set(row.id, row);
+      }
+      checkSchedule([...active.values()].filter(personal).map((r) => r.data));
+      await this.rows.bulkDelete(before.map((r) => r.id));
+      await this.rows.bulkPut(after);
+    });
   }
   async save(e: Entry, removed = false, force = false) {
     validate(e);
@@ -167,6 +234,10 @@ export class Planner extends Dexie {
     });
     if (retry) setTimeout(() => this.refresh(), 100);
     localStorage.setItem(cacheKey, this.account);
-    this.report(stale.size ? "Review needed" : "Synced");
+    this.report(
+      (await this.rows.filter((r) => !!r.conflict).count())
+        ? "Review needed"
+        : "Synced",
+    );
   }
 }

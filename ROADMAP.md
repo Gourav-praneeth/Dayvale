@@ -3,7 +3,11 @@
 
 The first milestone is a planner you can recover and trust on one device. The second is a private pilot where two devices agree after going offline. Keep the original Planner.html and its exports intact throughout. This is a proposed backlog, not a record of completed changes.
 
-## What exists
+## Phase 2 local delivery
+
+The local data protection milestone below corresponds to Phase 2 of the product plan. Implemented features and operating instructions are in [README](README.md). Run `npm run check:local` for the current verification suite. The inventory and estimates below record the starting point. Hosted recovery, cross-account migration and live integration remain future work.
+
+## What existed at baseline
 
 | Area | Implemented in this workspace | What remains |
 |---|---|---|
@@ -18,7 +22,7 @@ The first milestone is a planner you can recover and trust on one device. The se
 | Cloud foundation | Pages API routes, token checks, verified-email member list, Drizzle migration, invite and deployment scripts, private image storage adapter and cleanup queue. | Live Auth, database, storage and hosting compatibility still need a staging test. |
 | Sync and sharing | Account-specific databases, queued personal changes, retries using operation IDs, version checks, field merging, review UI and single-entry view/edit/revoke. Shared edits require connectivity. | Durable error recovery, full conflict comparisons, safe account removal and eventual shared-list support. Offline copies may persist until sync. |
 
-## Verification baseline
+## Verification before Phase 2
 
 - Passed locally on Node 26.13.1 — seven model, database and Worker tests, TypeScript/Vite production build and Worker compilation. Wrangler could not write its normal diagnostic log in the sandbox but compiled successfully.
 - Chrome preview passed at 1440, 820 and 390 pixels for overflow, with offline reload, entry creation, layout persistence, mobile navigation and journal draft recovery. Simulated two-profile sync passed offline creation, reconnect, second-device visibility and sign-out.
@@ -31,10 +35,10 @@ Effort ranges assume one developer, the current React and TypeScript app, a smal
 
 ### 1. Protect local records and make changes reversible · 3–5 days
 
-- [ ] **Baseline.** Review ignored files, commit source and migrations without credentials or personal exports, and add a repeatable check for tests, production build, Worker compilation and browser suites.
-- [ ] **Backup v2.** Keep v1 and Planner.html readers. Include version, export date, counts, personal records, embedded goal images and optional layout/preferences. Map preferences to the destination account. Exclude credentials, grants and other people's entries. Warn about unsaved drafts and unresolved changes.
-- [ ] **Import preview.** Show new, identical, changed, invalid and deleted-ID matches before writing. Check the array before iterating. Validate field ranges, time order, supported recurrence values and journal dates. Offer skip or restore as a new copy where safe. Remap linked IDs together. Keep import atomic and show actual results.
-- [ ] **Undo and Trash.** Start with immediate undo and recoverable personal deletions. Define a retention period, for example 30 days. Current server deletion removes content and queues image removal. Preserve recoverable content separately before enabling cloud Trash. Never silently restore sharing rights.
+- [x] **Baseline.** Review ignored files, commit source and migrations without credentials or personal exports, and add a repeatable check for tests, production build, Worker compilation and browser suites.
+- [x] **Backup v2.** Keep v1 and Planner.html readers. Include version, export date, counts, personal records, embedded goal images and optional layout/preferences. Map preferences to the destination account. Exclude credentials, grants and other people's entries. Warn about unsaved drafts and unresolved changes.
+- [x] **Import preview.** Show new, identical, changed, invalid and deleted-ID matches before writing. Check the array before iterating. Validate field ranges, time order, supported recurrence values and journal dates. Offer skip or restore as a new copy where safe. Remap linked IDs together. Keep import atomic and show actual results.
+- [x] **Undo and Trash.** Start with immediate undo and recoverable personal deletions. Define a retention period, for example 30 days. Current server deletion removes content and queues image removal. Preserve recoverable content separately before enabling cloud Trash. Never silently restore sharing rights.
 
 **Exit test** — Create all five types, including a photo, a recurring checklist, habit logs and a reflection. Export, restore to a blank profile, compare values and settings, then repeat the import with zero duplicates. Delete and recover one record. A malformed file must leave existing data untouched.
 

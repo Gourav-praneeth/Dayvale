@@ -1,4 +1,4 @@
-# Dayvale · Phase 1
+# Dayvale · Phase 2
 
 Dayvale is a personal planner built with React, TypeScript, Vite, Tailwind, Radix Dialog, Lucide, Motion and Dexie. The cloud backend uses Neon Auth, Lakebase Postgres, Drizzle, Neon Object Storage and a Cloudflare Pages Worker. The original Planner.html stays independent. The new app never reads its browser data directly.
 
@@ -17,8 +17,12 @@ Open [the local planner](http://127.0.0.1:4173). The preview runs until you stop
 - The initial planner is blank. Choose Settings to personalize the name, time zone and first weekday. Load example week creates editable sample records in an empty planner. Use a separate browser profile to keep examples apart from real records.
 - Quick add opens a form with five entry types. Click a title to edit. Each task can include a shared checklist. A task's list name is a category, not a shared container.
 - Use the date arrows or week strip to change dates. Click the date to return to today. Use Edit layout to reorder, hide and resize widgets.
-- Export personal entries from Settings before clearing browser storage or changing origin, port, account or deployment. Browser data is local to that origin and device. Backup files are plain JSON and should stay private.
-- Import accepts personal entries from Dayvale or the older Planner.html JSON export. Identical legacy files produce stable IDs. Existing IDs are skipped. Do not repeat an import after editing the legacy file without reviewing duplicates. Account preferences, grants and unsaved drafts are outside the export.
+- Settings → Planner data shows estimated site storage and when this browser last started an export. Back up before clearing storage or changing browser, origin, port, account or deployment.
+- Export backup downloads a private, unencrypted Dayvale v2 JSON file. Check the saved file in Downloads. It contains active personal entries, compressed goal photos, habit history, preferences and dashboard layout. Save drafts and resolve conflicts first. Trash, drafts, grants, credentials and entries owned by others are excluded.
+- Import a Dayvale v2, v1 or original Planner.html JSON file to review each proposed change. By default existing IDs and deletions are skipped. Select preferences explicitly. In local mode you can replace changed entries and recover deleted IDs. Private copies receive stable IDs and linked recurring tasks are copied together. Review the entire list before applying. An edited Planner.html file has different IDs, so review it for duplicates. A conflicting journal day or fourth pinned priority blocks the import. Reopen the file if another tab changed the planner.
+- To verify a backup, restore into an empty browser profile, check the totals and settings, then import it again. The second preview should show no new entries. Keep the original browser data until verification succeeds.
+- Local mode offers 12 seconds to undo the latest completion, reopening, rescheduling or deletion. Completing a repeat and creating its next occurrence undo together. If another edit changed the record, Undo stops to protect the newer version.
+- Local Trash restores the last saved version for 30 days. Older undated deletions receive 30 days from the first upgraded launch. On startup and hourly while running, expired records lose their contents. A deleted ID marker prevents accidental re-import. Private backups made earlier remain unchanged. Cloud Trash and cloud Undo are not enabled.
 - Without cloud configuration the app uses local storage only. Local mode has no account lock. Only use a trusted browser profile.
 
 ## Neon private pilot
@@ -44,6 +48,10 @@ The static application runs on Cloudflare Pages. [The Pages Function](functions/
 - To remove pilot access delete the email from dayvale.members and revoke outstanding grants. No remote action can erase a disconnected device’s local copies. Use trusted devices and keep personal exports private.
 
 ## Verification
+
+Run `npm run check:local` with Node 24+, installed Chrome and free loopback ports 4173 and 4184. It builds in local mode, compiles the Worker, runs unit and local database tests, and uses temporary Chrome profiles for offline recovery, layout checks and simulated sync. It never publishes or migrates a live database. Rebuild with the intended configuration before any future deployment.
+
+For an additional local Pages runtime check use the following commands.
 
 ```sh
 npm test

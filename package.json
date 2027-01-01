@@ -28,7 +28,8 @@
     "worker:dev": "wrangler pages dev dist",
     "deploy": "node scripts/deploy.mjs --publish",
     "invite": "node --env-file=.env.local scripts/invite.mjs",
-    "cloud:check": "node scripts/deploy.mjs"
+    "cloud:check": "node scripts/deploy.mjs",
+    "check:local": "node scripts/check-local.mjs"
   },
   "private": true,
   "devDependencies": {

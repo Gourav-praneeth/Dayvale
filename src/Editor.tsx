@@ -89,8 +89,12 @@ export function Editor({
       await save(
         {
           ...e,
-          ...(!e.time
-            ? { blockDay: undefined, end: undefined, reminder: undefined }
+          ...((task || event) && !e.time
+            ? {
+                ...(task ? { blockDay: undefined } : {}),
+                end: undefined,
+                reminder: undefined,
+              }
             : {}),
           title: e.title.trim() || "Reflection",
         },
@@ -444,7 +448,11 @@ export function Editor({
                     className="danger"
                     type="button"
                     onClick={() =>
-                      confirm("Delete this entry?") && submit(true)
+                      confirm(
+                        cloud
+                          ? "Delete this entry?"
+                          : "Move the last saved version to Trash for 30 days?",
+                      ) && submit(true)
                     }
                   >
                     <Trash2 /> Delete

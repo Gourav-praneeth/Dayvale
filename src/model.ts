@@ -57,6 +57,7 @@ export type Row = {
   baseData?: Entry;
   dirty?: string;
   removed?: boolean;
+  deletedAt?: number;
   conflict?: boolean;
   remote?: Entry;
   updated?: string;
@@ -74,7 +75,7 @@ export const fresh = (kind: Kind, day = date()): Entry => ({
   title: "",
   id: crypto.randomUUID(),
 });
-export function nextTask(e: Entry) {
+export function nextTask(e: Entry): Entry | undefined {
   if (!e.repeat || !e.day) return;
   const day =
     e.repeat === "Monthly"
@@ -137,7 +138,14 @@ export function habit(e: Entry, day: string, week = 1) {
 export const isDate = (s: string) =>
   typeof s === "string" && /^\d{4}-\d\d-\d\d$/.test(s) && !isNaN(+parseISO(s));
 export function legacy(x: any): Entry[] {
-  if (!Array.isArray(x.habits) || !Array.isArray(x.goals) || !x.days)
+  if (
+    !x ||
+    !Array.isArray(x.habits) ||
+    !Array.isArray(x.goals) ||
+    !x.days ||
+    typeof x.days !== "object" ||
+    Array.isArray(x.days)
+  )
     throw Error("Choose a Planner JSON export.");
   const entries: Entry[] = [];
   const add = (kind: Kind, t: any, day = date()) => {
@@ -148,9 +156,36 @@ export function legacy(x: any): Entry[] {
     return e;
   };
   const habits = new Map<string, Entry>();
-  for (const h of x.habits) habits.set(h.id, { ...add("Habit", h), logs: {} });
-  for (const g of x.goals) add("Goal", g, "").progress = Number(g.value) || 0;
+  for (const h of x.habits) {
+    if (typeof h.id !== "string" || !h.id || habits.has(h.id))
+      throw Error("Invalid habit ID");
+    habits.set(h.id, { ...add("Habit", h), logs: {} });
+  }
+  for (const g of x.goals) {
+    if (!Number.isFinite(g.value)) throw Error("Invalid goal progress");
+    add("Goal", g, "").progress = g.value;
+  }
   for (const [s, r] of Object.entries<any>(x.days)) {
+    if (
+      !r ||
+      typeof r !== "object" ||
+      Array.isArray(r) ||
+      (r.tasks !== undefined &&
+        (!Array.isArray(r.tasks) ||
+          r.tasks.some(
+            (t: any) => t.done !== undefined && typeof t.done !== "boolean",
+          ))) ||
+      (r.plans !== undefined && !Array.isArray(r.plans)) ||
+      (r.checks !== undefined &&
+        (!r.checks ||
+          typeof r.checks !== "object" ||
+          Array.isArray(r.checks) ||
+          Object.values(r.checks).some((v) => typeof v !== "boolean"))) ||
+      (r.journal !== undefined && typeof r.journal !== "string") ||
+      (r.mood !== undefined &&
+        (!Number.isInteger(r.mood) || r.mood < -1 || r.mood > 4))
+    )
+      throw Error("Invalid legacy day");
     const day = s
       .split("-")
       .map((v) => v.padStart(2, "0"))
@@ -177,10 +212,51 @@ export function legacy(x: any): Entry[] {
   return entries.filter((e) => e.kind !== "Habit" || e.logs);
 }
 
+const fields = {
+  Task: "blockDay time end reminder list repeat steps pin done source",
+  Event: "time end reminder",
+  Habit: "target unit period days grace logs paused",
+  Goal: "progress steps image",
+  Journal: "mood",
+  Profile: "layout quiet week zone",
+};
 export function validate(e: Entry) {
   const string = (v: unknown) => typeof v === "string";
   if (
     !e ||
+    !Object.hasOwn(fields, e.kind) ||
+    Object.keys(e).some(
+      (k) =>
+        e[k as keyof Entry] !== undefined &&
+        !("id kind title day note " + fields[e.kind]).split(" ").includes(k),
+    ) ||
+    !/^[a-zA-Z0-9_-]{1,100}$/.test(e.id) ||
+    (e.source !== undefined &&
+      (typeof e.source !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,100}$/.test(e.source) ||
+        e.source === e.id)) ||
+    (e.kind !== "Profile" && !e.title?.trim()) ||
+    [e.pin, e.done, e.paused, e.quiet].some(
+      (v) => v !== undefined && typeof v !== "boolean",
+    ) ||
+    (e.end && (!e.time || e.end <= e.time)) ||
+    (e.time && !e.day && !e.blockDay) ||
+    (e.blockDay !== undefined && typeof e.blockDay !== "string") ||
+    (e.blockDay && !e.time) ||
+    (e.reminder !== undefined &&
+      (!e.time || ![-1, 0, 5, 15, 30, 60].includes(e.reminder))) ||
+    (e.repeat !== undefined &&
+      !["", "Daily", "Weekly", "Monthly"].includes(e.repeat)) ||
+    (e.period !== undefined &&
+      !["Daily", "Weekly", "Monthly"].includes(e.period)) ||
+    (e.week !== undefined && ![0, 1].includes(e.week)) ||
+    (e.target !== undefined &&
+      (!Number.isSafeInteger(e.target) || e.target < 1)) ||
+    (e.grace !== undefined &&
+      (!Number.isInteger(e.grace) || e.grace < 0 || e.grace > 31)) ||
+    (e.progress !== undefined && (e.progress < 0 || e.progress > 100)) ||
+    (e.mood !== undefined &&
+      (!Number.isInteger(e.mood) || e.mood < -1 || e.mood > 4)) ||
     (e.blockDay && !isDate(e.blockDay)) ||
     !string(e.id) ||
     !string(e.title) ||
@@ -199,13 +275,18 @@ export function validate(e: Entry) {
     (e.steps !== undefined &&
       (!Array.isArray(e.steps) ||
         e.steps.some(
-          (s) => !s || !string(s.text) || typeof s.done !== "boolean",
+          (s) =>
+            !s ||
+            Object.keys(s).some((k) => !["text", "done"].includes(k)) ||
+            !string(s.text) ||
+            typeof s.done !== "boolean",
         ))) ||
     (e.days !== undefined &&
       (!Array.isArray(e.days) ||
         e.days.some((n) => !Number.isInteger(n) || n < 0 || n > 6))) ||
     (e.logs !== undefined &&
       (!e.logs ||
+        Array.isArray(e.logs) ||
         typeof e.logs !== "object" ||
         Object.entries(e.logs).some(
           ([k, v]) => !isDate(k) || !Number.isFinite(v) || v < 0,
@@ -213,10 +294,23 @@ export function validate(e: Entry) {
     [e.target, e.grace, e.progress, e.mood, e.reminder].some(
       (v) => v !== undefined && !Number.isFinite(v),
     ) ||
-    (e.image && !e.image.startsWith("data:image/jpeg;base64,")) ||
+    (e.image &&
+      !/^data:image\/jpeg;base64,\/9j[0-9A-Za-z+/]+={0,2}$/.test(e.image)) ||
     (e.layout !== undefined &&
       (!Array.isArray(e.layout) ||
-        e.layout.some((w) => !w || !defaults.some((d) => d.name === w.name))))
+        e.layout.length !== defaults.length ||
+        new Set(e.layout.map((w) => w?.name)).size !== defaults.length ||
+        e.layout.some(
+          (w) =>
+            !w ||
+            Object.keys(w).some(
+              (k) => !["name", "wide", "hidden"].includes(k),
+            ) ||
+            [w.hidden, w.wide].some(
+              (v) => v !== undefined && typeof v !== "boolean",
+            ) ||
+            !defaults.some((d) => d.name === w.name),
+        )))
   )
     throw Error("Invalid planner entry. Check dates and field values.");
   if (e.zone) new Intl.DateTimeFormat("en", { timeZone: e.zone });

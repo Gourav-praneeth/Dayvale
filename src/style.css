@@ -817,3 +817,51 @@ header button:last-child:hover {
     min-height: 44px;
   }
 }
+.recovery p,
+.decisions + p {
+  margin: 10px 0 14px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.recovery [role="alert"] {
+  color: #a63c3c;
+}
+.decisions {
+  max-height: 34dvh;
+  overflow: auto;
+  border-block: 1px solid var(--border);
+}
+.recovery-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.recovery-item + .recovery-item {
+  border-top: 1px solid var(--border);
+}
+.recovery-item strong {
+  font-size: 13px;
+  color: var(--green);
+  text-align: right;
+  flex: none;
+  max-width: 46%;
+}
+.recovery-item small {
+  display: block;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.toast button {
+  pointer-events: auto;
+  color: white;
+  text-decoration: underline;
+  font-weight: 650;
+  flex-shrink: 0;
+}
