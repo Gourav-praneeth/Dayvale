@@ -865,3 +865,393 @@ header button:last-child:hover {
   font-weight: 650;
   flex-shrink: 0;
 }
+
+/* Planning and review */
+.dayplan,
+.planprogress,
+.routines,
+.selection,
+.taskline,
+.tools,
+.notice,
+.tasklist summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.dayplan,
+.outlook,
+.notice {
+  margin: 0 0 18px;
+  padding: 12px 20px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  font-size: 14px;
+}
+.dayplan,
+.selection,
+.notice,
+.routines,
+.scheduleHead {
+  flex-wrap: wrap;
+}
+.dayplan {
+  justify-content: space-between;
+  gap: 4px 20px;
+}
+.planprogress {
+  flex: 1 1 285px;
+  min-width: 0;
+  gap: 10px;
+}
+.planprogress progress {
+  flex: 1;
+  min-width: 24px;
+  max-width: 155px;
+  margin: 0;
+}
+.routines button,
+.selection button,
+.notice button,
+.capture {
+  padding: 0 7px;
+  border-radius: 8px;
+  font-weight: 550;
+}
+.routines button:hover,
+.selection button:hover,
+.notice button:hover,
+.capture:hover {
+  background: #edf3f3;
+}
+.routines {
+  gap: 4px;
+}
+.outlook {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 18px;
+  padding: 16px 0;
+}
+.outlook button {
+  display: block;
+  padding: 2px 20px;
+  align-self: stretch;
+}
+.outlook button + button {
+  border-left: 1px solid var(--border);
+}
+.outlook small {
+  display: block;
+  margin-top: 5px;
+}
+.notice {
+  border-color: #c3dad5;
+  background: #f0faf6;
+}
+.notice button:first-child {
+  margin-right: auto;
+}
+.taskline {
+  border-bottom: 1px solid var(--border);
+}
+.taskline .row {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+}
+.taskline > button {
+  justify-content: center;
+  width: 38px;
+  color: var(--muted);
+}
+.taskline > input,
+.selection input,
+.reviewList input {
+  flex: none;
+}
+.taskline .grow {
+  font-weight: 550;
+}
+.taskline .grow small {
+  font-weight: 400;
+}
+.taskrow[data-color] {
+  --list: #64798a;
+}
+.taskrow[data-color="Pine"] {
+  --list: #1b775e;
+}
+.taskrow[data-color="Ocean"] {
+  --list: #2464ad;
+}
+.taskrow[data-color="Rose"] {
+  --list: #ae4160;
+}
+.taskrow[data-color="Amber"] {
+  --list: #966112;
+}
+.taskrow[data-color] .grow {
+  border-left: 3px solid var(--list);
+  padding-left: 10px;
+}
+.taskrow[data-color] .grow small {
+  color: var(--list);
+}
+.tasklist .tasktabs {
+  margin: 0 0 12px;
+}
+.tools select {
+  max-width: 185px;
+}
+.tasklist summary {
+  cursor: pointer;
+  min-height: 42px;
+  color: var(--muted);
+  font-size: 14px;
+  gap: 6px;
+}
+.tasklist details[open] summary {
+  color: var(--green);
+}
+.tasklist details[open] {
+  padding-bottom: 14px;
+}
+.selection {
+  border-block: 1px solid var(--border);
+  font-size: 14px;
+  gap: 4px;
+}
+.selection label {
+  margin: 9px auto 9px 0;
+}
+.reviewList {
+  max-height: 32dvh;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+.reviewList label {
+  padding: 9px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.reviewList small {
+  margin-left: auto;
+  flex: none;
+}
+.warning {
+  color: #974426;
+}
+.load {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin-bottom: 10px;
+}
+.load button {
+  display: grid;
+  gap: 5px;
+  text-align: center;
+  padding: 8px 4px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.load span {
+  display: block;
+  background: #e2eeeb;
+  height: 6px;
+  border-radius: 3px;
+}
+.load i {
+  display: block;
+  background: var(--green);
+  height: 100%;
+  border-radius: 3px;
+}
+[draggable="true"] .row {
+  cursor: grab;
+}
+.modal,
+.notice,
+.tasklist {
+  overflow-wrap: anywhere;
+}
+:focus-visible {
+  outline: 2px solid #15816d;
+  outline-offset: 3px;
+}
+@media (max-width: 719px) {
+  .dayplan {
+    padding: 12px;
+    gap: 8px;
+  }
+  .routines {
+    justify-content: space-between;
+    width: 100%;
+    gap: 0;
+  }
+  .routines button {
+    font-size: 13px;
+    padding: 0 3px;
+    min-height: 44px;
+  }
+  .outlook {
+    grid-template-columns: 1fr;
+    padding: 0 15px;
+  }
+  .outlook button {
+    padding: 13px 0;
+  }
+  .outlook button + button {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .tools {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .tools select {
+    max-width: none;
+  }
+  .taskline {
+    gap: 10px;
+  }
+  .taskline > button {
+    width: 28px;
+    min-height: 44px;
+  }
+  .taskline .row {
+    gap: 8px;
+  }
+  .taskline .box:after {
+    inset: -10px -5px;
+  }
+  .taskline .row > small {
+    font-size: 12px;
+  }
+  .toolbar .date {
+    flex: 1;
+    min-width: 0;
+    justify-content: space-between;
+  }
+  .toolbar .day {
+    min-width: 0;
+    overflow-wrap: normal;
+    font-size: 12px;
+    text-align: center;
+  }
+  .toolbar .capture {
+    padding: 0 3px;
+  }
+  .tabs button,
+  .selection button,
+  .notice button,
+  .toolbar button,
+  .capture {
+    min-height: 44px;
+  }
+  .scheduleHead {
+    gap: 0;
+  }
+  .scheduleHead .tabs {
+    margin: 0;
+  }
+  .calendar button {
+    padding: 2px;
+    text-align: center;
+  }
+  .calendar button small {
+    margin-inline: auto;
+  }
+  .reviewList small {
+    max-width: 32%;
+    flex: auto;
+    text-align: right;
+  }
+}
+label.flex {
+  display: flex;
+}
+.taskselect {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 44px;
+  flex: none;
+  margin: 0 0 0 -10px;
+  cursor: pointer;
+}
+.taskline .box {
+  border-radius: 50%;
+}
+.selection label {
+  min-height: 44px;
+  cursor: pointer;
+}
+.taskline .box:hover {
+  border-color: var(--green);
+}
+.taskline .box:not(.checked):hover:before {
+  content: "✓";
+  color: var(--green);
+}
+.levels summary {
+  cursor: pointer;
+  margin: 14px 0;
+}
+@media (max-width: 719px) {
+  .taskline {
+    gap: 5px;
+  }
+  .taskline .taskselect {
+    margin-left: -10px;
+  }
+  .taskline > button {
+    min-width: 34px;
+  }
+  .tasklist .tasktabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tasktabs button {
+    justify-content: center;
+  }
+  .reviewList label {
+    min-height: 44px;
+  }
+}
+@media (min-width: 720px) and (max-width: 1099px) and (max-height: 640px) {
+  .canvas {
+    padding-top: 12px;
+  }
+  .greeting {
+    padding: 12px 0;
+  }
+  .greeting h1 {
+    font-size: 30px;
+  }
+  .greeting br {
+    display: none;
+  }
+  .week button {
+    min-height: 54px;
+  }
+  .heading {
+    margin: 8px 2px;
+  }
+  .scene {
+    height: 305px;
+  }
+  .dayplan {
+    margin-bottom: 10px;
+    padding: 6px 12px;
+  }
+}
+@media (min-width: 720px) and (max-width: 1099px) and (max-height: 640px) {
+  .greeting em {
+    margin-left: 0.22em;
+  }
+}

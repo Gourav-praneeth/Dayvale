@@ -26,6 +26,14 @@ export type Entry = {
   end?: string;
   note?: string;
   done?: boolean;
+  completedAt?: string;
+  priority?: number;
+  priorityNames?: string[];
+  tags?: string;
+  color?: string;
+  minutes?: number;
+  goalId?: string;
+  until?: string;
   pin?: boolean;
   repeat?: string;
   list?: string;
@@ -75,18 +83,36 @@ export const fresh = (kind: Kind, day = date()): Entry => ({
   title: "",
   id: crypto.randomUUID(),
 });
+export const repeats = [
+  "Daily",
+  "Weekdays",
+  "Weekly",
+  "Every two weeks",
+  "Monthly",
+  "Yearly",
+];
+export const colors = ["Slate", "Pine", "Ocean", "Amber", "Rose"];
+export function nextDay(day: string, repeat: string) {
+  if (repeat === "Weekdays") {
+    let next = shift(day, 1);
+    while ([0, 6].includes(parseISO(next).getDay())) next = shift(next, 1);
+    return next;
+  }
+  if (repeat === "Monthly" || repeat === "Yearly")
+    return date(addMonths(parseISO(day), repeat === "Monthly" ? 1 : 12));
+  return shift(day, repeat === "Daily" ? 1 : repeat === "Weekly" ? 7 : 14);
+}
 export function nextTask(e: Entry): Entry | undefined {
   if (!e.repeat || !e.day) return;
-  const day =
-    e.repeat === "Monthly"
-      ? date(addMonths(parseISO(e.day), 1))
-      : shift(e.day, e.repeat === "Daily" ? 1 : 7);
+  const day = nextDay(e.day, e.repeat);
+  if (e.until && day > e.until) return;
   return {
     ...e,
     id: crypto.randomUUID(),
     day,
     blockDay: undefined,
     done: false,
+    completedAt: undefined,
     pin: false,
     source: e.id,
     steps: e.steps?.map((s) => ({ ...s, done: false })),
@@ -213,12 +239,12 @@ export function legacy(x: any): Entry[] {
 }
 
 const fields = {
-  Task: "blockDay time end reminder list repeat steps pin done source",
-  Event: "time end reminder",
+  Task: "blockDay time end reminder list repeat steps pin done source completedAt priority tags color minutes goalId until",
+  Event: "time end reminder repeat until",
   Habit: "target unit period days grace logs paused",
   Goal: "progress steps image",
   Journal: "mood",
-  Profile: "layout quiet week zone",
+  Profile: "layout quiet week zone priorityNames",
 };
 export function validate(e: Entry) {
   const string = (v: unknown) => typeof v === "string";
@@ -245,8 +271,31 @@ export function validate(e: Entry) {
     (e.blockDay && !e.time) ||
     (e.reminder !== undefined &&
       (!e.time || ![-1, 0, 5, 15, 30, 60].includes(e.reminder))) ||
-    (e.repeat !== undefined &&
-      !["", "Daily", "Weekly", "Monthly"].includes(e.repeat)) ||
+    (e.until !== undefined &&
+      (typeof e.until !== "string" ||
+        (e.until &&
+          (!e.day || !e.repeat || !isDate(e.until) || e.until < e.day)))) ||
+    (e.completedAt !== undefined &&
+      (!e.done ||
+        typeof e.completedAt !== "string" ||
+        !/^\d{4}-\d\d-\d\dT/.test(e.completedAt) ||
+        !Number.isFinite(Date.parse(e.completedAt)))) ||
+    (e.priorityNames !== undefined &&
+      (!Array.isArray(e.priorityNames) ||
+        e.priorityNames.length !== 5 ||
+        e.priorityNames.some(
+          (n) => typeof n !== "string" || !n.trim() || n.length > 24,
+        ))) ||
+    (e.priority !== undefined &&
+      (!Number.isInteger(e.priority) || e.priority < 0 || e.priority > 5)) ||
+    (e.minutes !== undefined &&
+      (!Number.isInteger(e.minutes) || e.minutes < 1 || e.minutes > 1440)) ||
+    (e.color !== undefined && !colors.includes(e.color)) ||
+    (e.tags !== undefined && typeof e.tags !== "string") ||
+    (e.goalId !== undefined &&
+      (typeof e.goalId !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,100}$/.test(e.goalId))) ||
+    (e.repeat !== undefined && !["", ...repeats].includes(e.repeat)) ||
     (e.period !== undefined &&
       !["Daily", "Weekly", "Monthly"].includes(e.period)) ||
     (e.week !== undefined && ![0, 1].includes(e.week)) ||

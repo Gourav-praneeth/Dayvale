@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 export function Modal({
   title,
   close,
@@ -10,6 +10,7 @@ export function Modal({
   close: () => void;
   children: ReactNode;
 }) {
+  const [trigger] = useState(() => document.activeElement);
   return (
     <Dialog.Root
       open
@@ -19,7 +20,20 @@ export function Modal({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
-        <Dialog.Content aria-describedby={undefined} className="modal">
+        <Dialog.Content
+          onCloseAutoFocus={(ev) => {
+            if (
+              trigger instanceof HTMLElement &&
+              trigger.isConnected &&
+              !document.querySelector('[role="dialog"][data-state="open"]')
+            ) {
+              ev.preventDefault();
+              trigger.focus({ preventScroll: true });
+            }
+          }}
+          aria-describedby={undefined}
+          className="modal"
+        >
           <div className="line">
             <Dialog.Title>{title}</Dialog.Title>
             <Dialog.Close aria-label="Close">

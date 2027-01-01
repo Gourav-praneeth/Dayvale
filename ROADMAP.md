@@ -3,6 +3,10 @@
 
 The first milestone is a planner you can recover and trust on one device. The second is a private pilot where two devices agree after going offline. Keep the original Planner.html and its exports intact throughout. This is a proposed backlog, not a record of completed changes.
 
+## Phase 3 local delivery
+
+The daily planning milestone below corresponds to Phase 3 of the product plan. See the [local workflow guide](README.md#phase-3--daily-planning) for task batches, daily and weekly review, recurring events, calendar export and reminders. Verification uses offline Chrome profiles and simulated services. Live integrations remain separate.
+
 ## Phase 2 local delivery
 
 The local data protection milestone below corresponds to Phase 2 of the product plan. Implemented features and operating instructions are in [README](README.md). Run `npm run check:local` for the current verification suite. The inventory and estimates below record the starting point. Hosted recovery, cross-account migration and live integration remain future work.
@@ -44,10 +48,10 @@ Effort ranges assume one developer, the current React and TypeScript app, a smal
 
 ### 2. Improve the daily planning experience · 4–6 days
 
-- [ ] **Overdue and inbox.** Use the existing unscheduled filter as the inbox. Add unfinished tasks due before today, sorted oldest first. Offer Today, Tomorrow, Pick date and Leave overdue. When moving a due date, ask whether to move a separate time block. Provide bulk undo.
-- [ ] **Weekly review.** Show completed work, open commitments, habit results and goals without a next action. Let the user choose next week's work and pin up to three priorities per day. Add completion timestamps for accurate reporting. Label older completion dates unknown.
-- [ ] **Calendar and reminders.** Warn on overlaps without blocking intentional ones. Show every due alert, support dismiss and snooze, and compare full dates in the chosen zone. Test a 00:10 event with a 30-minute reminder on the prior evening.
-- [ ] **Usability.** Check keyboard-only editing, focus after closing dialogs, large text, touch targets and small-screen navigation. Show the current workspace and most recent export date in Settings.
+- [x] **Overdue and inbox.** Use the existing unscheduled filter as the inbox. Add unfinished tasks due before today, sorted oldest first. Offer Today, Tomorrow, Pick date and Leave overdue. When moving a due date, ask whether to move a separate time block. Provide bulk undo.
+- [x] **Weekly review.** Show completed work, open commitments, habit results and goals without a next action. Let the user choose next week's work and pin up to three priorities per day. Add completion timestamps for accurate reporting. Label older completion dates unknown.
+- [x] **Calendar and reminders.** Warn on overlaps without blocking intentional ones. Show every due alert, support dismiss and snooze, and compare full dates in the chosen zone. Test a 00:10 event with a 30-minute reminder on the prior evening.
+- [x] **Usability.** Check keyboard-only editing, focus after closing dialogs, large text, touch targets and small-screen navigation. Show the current workspace and most recent export date in Settings.
 
 **Exit test** — Plan Monday from a busy Sunday, move three overdue tasks, leave one overdue, undo a move and reopen offline. Dates, blocks and priorities must still agree across Today, Tasks and Calendar.
 
@@ -77,10 +81,10 @@ Effort ranges assume one developer, the current React and TypeScript app, a smal
 
 | Order | Feature | Scope and decision point |
 |---|---|---|
-| 1 | Goals linked to tasks | Add stable references, next actions and optional calculated progress. Prevent private task details appearing on a shared goal. |
+| 1 | Goals linked to tasks | Task references and next actions are available locally. Add optional calculated progress. Prevent private task details appearing on a shared goal. |
 | 2 | Search and review | Search tasks, events, goals, habits and journal text locally. Respect account boundaries, revocation and journal privacy. Add date and mood filters. |
 | 3 | Historical accuracy | Version habit schedules by effective date, track breaks and support editing one occurrence or future repeats. Test month-end and daylight-saving changes. |
-| 4 | Calendar interoperability | Start with one-way calendar file export and recurring events. Add background reminders only after defining delivery, permission and duplicate-alert behavior. |
+| 4 | Calendar interoperability | One-way calendar file export and recurring events are available locally. Add background reminders only after defining delivery, permission and duplicate-alert behavior. |
 | 5 | Shared lists and galleries | Introduce a real list entity with explicit rules for future items, removal and ownership. Add multiple photos only after measuring storage, cleanup and restore costs. |
 | 6 | Scale when measured | Benchmark 100, 1,000 and 10,000 records. If reads become expensive, add paged changes with deletion and revocation markers, lazy image loading and retry backoff. Never treat absence from one page as deletion. |
 

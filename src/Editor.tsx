@@ -1,3 +1,5 @@
+import { overlaps } from "./planning";
+import { colors, repeats } from "./model";
 import { useState } from "react";
 import { Plus, Trash2, Share2, X } from "lucide-react";
 import { type Entry, type Row, percent, fresh, kinds, date } from "./model";
@@ -15,6 +17,9 @@ export async function photo(file: File) {
   return canvas.toDataURL("image/jpeg", 0.75);
 }
 export function Editor({
+  names,
+  schedule,
+  goals,
   initial,
   row,
   close,
@@ -23,6 +28,9 @@ export function Editor({
   account,
   online,
 }: {
+  names: string[];
+  schedule: Entry[];
+  goals: Entry[];
   initial: Entry;
   row?: Row;
   close: () => void;
@@ -62,6 +70,7 @@ export function Editor({
     journal = kind === "Journal",
     goal = kind === "Goal",
     habit = kind === "Habit";
+  const collisions = task || event ? overlaps(e, schedule) : [];
   const locked = row?.role === "view" || (!!row?.shared && !online);
   const submit = async (remove = false) => {
     wait(true);
@@ -72,6 +81,19 @@ export function Editor({
       )
         throw Error(
           "This item changed while you were editing. Copy your new text, then close and reopen it to review the latest version.",
+        );
+      if (!remove && e.repeat && !e.day)
+        throw Error("Select a start date for repeats.");
+      const moveBlock =
+        !remove &&
+        task &&
+        original?.data.blockDay &&
+        e.blockDay === original.data.blockDay &&
+        e.day !== original.data.day &&
+        e.day &&
+        e.time &&
+        confirm(
+          "Move the separate time block to the new due date too? Cancel keeps its current date.",
         );
       if (!remove && task && e.time && !e.day && !e.blockDay)
         throw Error("Select a date for this block.");
@@ -89,6 +111,7 @@ export function Editor({
       await save(
         {
           ...e,
+          ...(moveBlock ? { blockDay: e.day } : {}),
           ...((task || event) && !e.time
             ? {
                 ...(task ? { blockDay: undefined } : {}),
@@ -171,6 +194,22 @@ export function Editor({
               onChange={(ev) => patch({ title: ev.target.value })}
             />
           </label>
+          {event && (
+            <label className="flex">
+              <input
+                type="checkbox"
+                checked={!e.time}
+                onChange={(ev) =>
+                  patch(
+                    ev.target.checked
+                      ? { time: "", end: "", reminder: undefined }
+                      : { time: "09:00" },
+                  )
+                }
+              />
+              All day
+            </label>
+          )}
           <div className="fields">
             <label>
               {habit ? "Starts" : goal || task ? "Due date" : "Date"}
@@ -227,29 +266,144 @@ export function Editor({
               </select>
             </label>
           )}
+          {!!collisions.length && (
+            <p className="warning" role="status">
+              Overlaps {collisions.map((t) => t.title).join(", ")}. You can
+              still save.
+            </p>
+          )}
+          {(task || event) && (
+            <>
+              <div className="fields">
+                <label>
+                  Repeat
+                  <select
+                    value={e.repeat || ""}
+                    onChange={(ev) =>
+                      patch({
+                        repeat: ev.target.value,
+                        until: ev.target.value ? e.until : undefined,
+                      })
+                    }
+                  >
+                    <option value="">Never</option>
+                    {repeats.map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                </label>
+                {e.repeat && (
+                  <label>
+                    Repeat until
+                    <input
+                      type="date"
+                      min={e.day}
+                      value={e.until || ""}
+                      onChange={(ev) => patch({ until: ev.target.value })}
+                    />
+                  </label>
+                )}
+              </div>
+              {event && e.repeat && (
+                <small>Changes and deletion apply to the entire series.</small>
+              )}
+            </>
+          )}
           {task && (
             <>
               <div className="fields">
                 <label>
                   List
                   <input
+                    list="existing-lists"
                     placeholder="Personal"
                     value={e.list || ""}
-                    onChange={(ev) => patch({ list: ev.target.value })}
+                    onChange={(ev) =>
+                      patch({
+                        list: ev.target.value,
+                        color:
+                          schedule.find(
+                            (t) => t.list === ev.target.value && t.color,
+                          )?.color || e.color,
+                      })
+                    }
                   />
                 </label>
                 <label>
-                  Repeat
+                  <datalist id="existing-lists">
+                    {Array.from(
+                      new Set(schedule.map((t) => t.list).filter(Boolean)),
+                    ).map((list) => (
+                      <option key={list} value={list} />
+                    ))}
+                  </datalist>
+                  List color
                   <select
-                    value={e.repeat || ""}
-                    onChange={(ev) => patch({ repeat: ev.target.value })}
+                    value={e.color || "Slate"}
+                    onChange={(ev) => patch({ color: ev.target.value })}
                   >
-                    <option value="">Never</option>
-                    <option>Daily</option>
-                    <option>Weekly</option>
-                    <option>Monthly</option>
+                    {colors.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
                   </select>
                 </label>
+              </div>
+              <div className="fields">
+                <label>
+                  Priority
+                  <select
+                    value={e.priority || 0}
+                    onChange={(ev) => patch({ priority: +ev.target.value })}
+                  >
+                    {[0, 1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n ? "P" + n + " · " + names[n - 1] : "Unrated"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Estimate (min)
+                  <input
+                    type="number"
+                    min="1"
+                    max="1440"
+                    value={e.minutes ?? ""}
+                    onChange={(ev) =>
+                      patch({
+                        minutes: ev.target.value ? +ev.target.value : undefined,
+                      })
+                    }
+                  />
+                </label>
+              </div>
+              <label>
+                Tags
+                <input
+                  placeholder="Work, errands"
+                  value={e.tags || ""}
+                  onChange={(ev) => patch({ tags: ev.target.value })}
+                />
+              </label>
+              <div>
+                {!!goals.length && (
+                  <label>
+                    Goal
+                    <select
+                      value={e.goalId || ""}
+                      onChange={(ev) =>
+                        patch({ goalId: ev.target.value || undefined })
+                      }
+                    >
+                      <option value="">No goal</option>
+                      {goals.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
               <label className="flex">
                 <input

@@ -34,7 +34,16 @@ export function backup(rows: Row[], profile: Entry) {
     exportedAt: new Date().toISOString(),
     counts: counts(entries),
     entries,
-    preferences: { title, week, quiet, layout, zone },
+    preferences: {
+      title,
+      week,
+      quiet,
+      layout,
+      zone,
+      ...(profile.priorityNames
+        ? { priorityNames: profile.priorityNames }
+        : {}),
+    },
   };
 }
 function normalized(value: unknown): string {
@@ -112,7 +121,15 @@ export async function parseBackup(
           !x.preferences ||
           typeof x.preferences !== "object" ||
           Object.keys(x.preferences).some(
-            (k) => !["title", "zone", "quiet", "layout", "week"].includes(k),
+            (k) =>
+              ![
+                "title",
+                "zone",
+                "quiet",
+                "layout",
+                "week",
+                "priorityNames",
+              ].includes(k),
           )
         )
           throw Error("Invalid preferences.");
@@ -241,6 +258,8 @@ export function preview(
   for (const original of file.entries) {
     const entry = { ...original };
     if (copied.has(entry.id)) entry.id = file.copies.get(entry.id)!;
+    if (entry.goalId && copied.has(entry.goalId))
+      entry.goalId = file.copies.get(entry.goalId);
     if (entry.source && copied.has(entry.source))
       entry.source = file.copies.get(entry.source);
     const old = existing.get(entry.id);

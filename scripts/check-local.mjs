@@ -22,7 +22,11 @@ try {
   // Keep Vite's event loop available to serve browser requests.
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
-  for (const file of ["tests/recovery.mjs", "tests/browser.mjs"]) {
+  for (const file of [
+    "tests/planning.mjs",
+    "tests/recovery.mjs",
+    "tests/browser.mjs",
+  ]) {
     const { stdout } = await promisify(execFile)(process.execPath, [file], {
       timeout: 90000,
     });

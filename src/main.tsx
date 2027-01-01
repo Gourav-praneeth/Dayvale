@@ -22,7 +22,6 @@ import {
   HardDrive,
   Cloud,
   ArrowUpRight,
-  Clock3,
   Flame,
   Smile,
   Frown,
@@ -32,14 +31,7 @@ import {
   Star,
   GripVertical,
 } from "lucide-react";
-import {
-  format,
-  parseISO,
-  startOfWeek,
-  startOfMonth,
-  addMonths,
-  addMinutes,
-} from "date-fns";
+import { format, parseISO, startOfWeek, addMonths } from "date-fns";
 import { motion } from "motion/react";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
@@ -60,6 +52,16 @@ import {
   type Widget,
   type Row,
 } from "./model";
+import { TaskList, Review, type ReviewMode, type Batch } from "./Tasks";
+import { Schedule, Reminders } from "./Schedule";
+import {
+  agenda,
+  fmtDay,
+  occurs,
+  overdue,
+  rescheduled,
+  wallClock,
+} from "./planning";
 import { Recovery } from "./Recovery";
 import { profileId, stableId } from "./backup";
 import { sample } from "./demo";
@@ -182,7 +184,7 @@ function App({ user }: { user: string }) {
     [online, network] = useState(navigator.onLine),
     [layout, arrange] = useState<Widget[]>(defaults),
     [filter, filterBy] = useState("All"),
-    [query, search] = useState(""),
+    [review, setReview] = useState<ReviewMode>(),
     [cal, mode] = useState("Month"),
     [undo, setUndo] = useState<{
       before: Row[];
@@ -192,12 +194,12 @@ function App({ user }: { user: string }) {
     [message, setMessage] = useState(""),
     [grants, permit] = useState<any[]>([]),
     [setup, setSetup] = useState(false);
-  const localNow = profile.zone
-    ? new Date(now.toLocaleString("en-US", { timeZone: profile.zone }))
-    : now;
-  const today = date(localNow),
+  const zoneLabel =
+    profile.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const clock = wallClock(now, zoneLabel),
+    today = clock.day,
     day = selected || today,
-    hour = localNow.getHours(),
+    hour = Number(clock.time.slice(0, 2)),
     week = profile.week === 0 ? 0 : 1;
   const first = date(startOfWeek(parseISO(day), { weekStartsOn: week }));
   const find = (e: Entry) => all.find((r) => r.id === e.id);
@@ -210,18 +212,33 @@ function App({ user }: { user: string }) {
     habits = entries("Habit"),
     journal = entries("Journal"),
     events = entries("Event");
+  const names = profile.priorityNames || [
+    "Low",
+    "Normal",
+    "Important",
+    "High",
+    "Urgent",
+  ];
   const due = tasks
     .filter((t) => t.day === day)
     .sort(
       (a, b) =>
         Number(!!b.pin) - Number(!!a.pin) ||
-        Number(!!a.done) - Number(!!b.done),
+        Number(!!a.done) - Number(!!b.done) ||
+        (b.priority || 0) - (a.priority || 0),
     );
   const priorities = due.slice(0, 3);
 
-  const plan = [...events, ...tasks.filter((e) => e.time)]
-    .filter((t) => (t.blockDay || t.day) === day)
-    .sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+  const schedule = [...events, ...tasks];
+  const plan = agenda(schedule, day);
+  const late = tasks
+    .filter((t) => overdue(t, today))
+    .sort((a, b) => a.day.localeCompare(b.day));
+  const ahead = tasks
+    .filter((t) => !t.done && t.day > day)
+    .sort((a, b) => a.day.localeCompare(b.day));
+  const tomorrow = shift(day, 1);
+  const finished = due.filter((t) => t.done).length;
   const reflection = journal.find((e) => e.day === day);
   const conflict = (rows || []).filter((r) => r.conflict);
   const pending = rows?.filter((r) => r.dirty).length || 0;
@@ -289,6 +306,27 @@ function App({ user }: { user: string }) {
         );
       }
       const result = { id: e.id, data: e, version: 0 };
+      if (e.kind === "Task" && e.list && e.color) {
+        const peers = all.filter(
+          (r) =>
+            r.id !== e.id &&
+            r.data.kind === "Task" &&
+            r.data.list === e.list &&
+            r.data.color !== e.color,
+        );
+        if (peers.length)
+          return localEdit(
+            [...(old ? [old] : []), ...peers],
+            [
+              result,
+              ...peers.map((r) => ({
+                ...r,
+                data: { ...r.data, color: e.color },
+              })),
+            ],
+            "Updated list · " + e.list,
+          );
+      }
       if (
         old &&
         (old.data.day !== e.day ||
@@ -308,6 +346,7 @@ function App({ user }: { user: string }) {
     const cleanup = setInterval(() => void db.cleanup(), 3600000);
     db.notify = () => setStatus(db.status);
     const sync = () => {
+      tick(new Date());
       network(navigator.onLine);
       void db.refresh();
     };
@@ -361,7 +400,7 @@ function App({ user }: { user: string }) {
     else {
       go(s);
       filterBy("All");
-      search("");
+
       window.scrollTo(0, 0);
     }
   };
@@ -375,26 +414,90 @@ function App({ user }: { user: string }) {
         ? date(addMonths(parseISO(day), n))
         : shift(day, n * (screen === "Calendar" && cal === "Week" ? 7 : 1)),
     );
+  const successor = async (t: Entry) => {
+    if (!t.repeat || find(t)?.shared || tasks.some((x) => x.source === t.id))
+      return;
+    const next = nextTask(t);
+    if (!next) return;
+    next.id = await stableId("repeat", t.id);
+    if (!(await db.rows.get(next.id))) return next;
+  };
+  const batch: Batch = async (items, action, d, blocks = false, pin) => {
+    if (!items.length) return;
+    const before: Row[] = [],
+      after: Row[] = [];
+    const stamp = new Date().toISOString();
+    for (const t of items) {
+      const old = find(t);
+      if (!old || old.data !== t)
+        throw Error("Selection changed. Review your tasks.");
+      if (action === "duplicate") {
+        const copy = {
+          ...t,
+          id: crypto.randomUUID(),
+          title: t.title + " (copy)",
+          source: undefined,
+          done: false,
+          completedAt: undefined,
+          pin: false,
+          steps: t.steps?.map((s) => ({ ...s, done: false })),
+        };
+        after.push({ id: copy.id, data: copy, version: 0 });
+        continue;
+      }
+      before.push(old);
+      if (action === "delete") {
+        after.push({
+          id: t.id,
+          data: t,
+          version: 0,
+          removed: true,
+          deletedAt: Date.now(),
+        });
+        continue;
+      }
+      let data: Entry;
+      if (action === "complete") {
+        data = { ...t, done: true, completedAt: stamp };
+        const next = await successor(t);
+        if (next) after.push({ id: next.id, data: next, version: 0 });
+      } else if (action === "move" && d) data = rescheduled(t, d, blocks, pin);
+      else data = { ...t, pin: action === "pin" };
+      after.push({ id: t.id, data, version: 0 });
+    }
+    const label = {
+      complete: "Completed",
+      pin: "Pinned",
+      unpin: "Unpinned",
+      move: "Rescheduled",
+      delete: "Moved to Trash",
+      duplicate: "Duplicated",
+    }[action];
+    await localEdit(
+      before,
+      after,
+      label +
+        " · " +
+        (items.length === 1 ? items[0].title : items.length + " tasks"),
+    );
+  };
   const toggle = async (t: Entry) => {
     const old = find(t);
     if (!old) return;
-    const completed = { ...t, done: !t.done };
-    const next =
-      !t.done && !old.shared && !tasks.some((x) => x.source === t.id)
-        ? nextTask(t)
-        : undefined;
-    if (next) next.id = await stableId("repeat", t.id);
+    const completed = {
+      ...t,
+      done: !t.done,
+      completedAt: t.done ? undefined : new Date().toISOString(),
+    };
     if (!cloud) {
-      const after: Row[] = [{ id: t.id, data: completed, version: 0 }];
-      if (next && !(await db.rows.get(next.id)))
-        after.push({ id: next.id, data: next, version: 0 });
-      await localEdit(
+      if (!t.done) return batch([t], "complete");
+      return localEdit(
         [old],
-        after,
-        (t.done ? "Reopened" : "Completed") + " · " + t.title,
+        [{ id: t.id, data: completed, version: 0 }],
+        "Reopened · " + t.title,
       );
-      return;
     }
+    const next = !t.done && (await successor(t));
     await save(completed);
     if (next) await save(next);
     if (!t.done && !profile.quiet) tell("Completed · " + t.title);
@@ -417,7 +520,7 @@ function App({ user }: { user: string }) {
     );
   });
   const taskRow = (t: Entry) => (
-    <div key={t.id} className="row">
+    <div key={t.id} className="row taskrow" data-color={t.color}>
       <button
         aria-label={(t.done ? "Reopen " : "Complete ") + t.title}
         className={"box " + (t.done ? "checked" : "")}
@@ -430,6 +533,25 @@ function App({ user }: { user: string }) {
         onClick={() => edit(t)}
       >
         {t.title}
+        {screen === "Tasks" && (
+          <small>
+            {[
+              t.list,
+              t.priority ? names[t.priority - 1] : "",
+              t.tags,
+              t.minutes ? t.minutes + " min" : "",
+              t.repeat,
+              t.done
+                ? t.completedAt
+                  ? "Completed " +
+                    fmtDay(wallClock(new Date(t.completedAt), zoneLabel).day)
+                  : "Completion date unknown"
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </small>
+        )}
         {!!t.steps?.length && (
           <small>
             {t.steps.filter((s) => s.done).length}/{t.steps.length} steps
@@ -437,7 +559,7 @@ function App({ user }: { user: string }) {
         )}
       </button>
       {t.pin && <Star size={14} />}
-      <small>
+      <small className={overdue(t, today) ? "warning" : ""}>
         {screen === "Tasks" ? fmt(t.day, "MMM d") : t.list || time(t.time)}
       </small>
     </div>
@@ -448,6 +570,7 @@ function App({ user }: { user: string }) {
       <span>
         {e.title}
         {e.end && <small>Until {time(e.end)}</small>}
+        {e.repeat && <small>{e.repeat}</small>}
       </span>
     </button>
   );
@@ -611,146 +734,150 @@ function App({ user }: { user: string }) {
     ],
     Reflection: ["Journal", "Journal", journalCard],
   };
-  const monthStart = date(
-    startOfWeek(startOfMonth(parseISO(day)), { weekStartsOn: week }),
-  );
-  const scheduleDates = Array.from(
-    { length: cal === "Month" ? 42 : cal === "Week" ? 7 : 1 },
-    (_, i) =>
-      shift(cal === "Month" ? monthStart : cal === "Week" ? first : day, i),
-  );
-  const filtered = tasks.filter(
-    (t) =>
-      (filter === "All" ||
-        (filter === "Today" && t.day === today) ||
-        (filter === "Upcoming" && t.day > today) ||
-        (filter === "Unscheduled" && !t.day) ||
-        (filter === "Done" && t.done)) &&
-      (t.title + " " + (t.list || ""))
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-  );
-  const zoneLabel =
-    profile.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const reminder = [...events, ...tasks].find(
-    (t) =>
-      t.time &&
-      (t.blockDay || t.day) === today &&
-      !t.done &&
-      Number(t.reminder) >= 0 &&
-      format(localNow, "HH:mm") >=
-        format(
-          addMinutes(parseISO(today + "T" + t.time), -Number(t.reminder)),
-          "HH:mm",
-        ) &&
-      format(localNow, "HH:mm") <= t.time!,
-  );
   const body: Record<string, ReactNode> = {
     Today: (
-      <div className="cards">
-        {widgets.map(({ name, wide, hidden }) => {
-          if (hidden || !cards[name]) return null;
-          const [kind, target, content] = cards[name];
-          return (
-            <article key={name} className={wide ? "wide" : ""}>
-              <header>
-                <button onClick={() => goto(target)}>
-                  <h2>{name}</h2>
-                  <ChevronRight />
+      <>
+        <section className="dayplan" aria-label="Daily planning">
+          <div className="planprogress">
+            <strong>
+              {due.length
+                ? Math.round((100 * finished) / due.length) + "% complete"
+                : "No tasks due"}
+            </strong>
+            <progress max={due.length || 1} value={finished} />
+            <small>
+              {finished} of {due.length} tasks
+            </small>
+          </div>
+          {!cloud && (
+            <div className="routines">
+              {(
+                ["Plan day", "Evening review", "Weekly review"] as ReviewMode[]
+              ).map((name) => (
+                <button key={name} onClick={() => setReview(name)}>
+                  {name}
                 </button>
-                {name === "Priorities" && (
-                  <small>
-                    {priorities.filter((e) => e.done).length} of{" "}
-                    {priorities.length} done
-                  </small>
-                )}
-                <button
-                  className="ml-auto"
-                  aria-label={"Add " + kind}
-                  onClick={() => open(kind)}
-                >
-                  <Plus />
-                </button>
-              </header>
-              {content}
-            </article>
-          );
-        })}
-        {widgets.every((w) => w.hidden) && (
-          <p>Use Edit layout to restore widgets.</p>
-        )}
-      </div>
-    ),
-    Tasks: (
-      <article>
-        <input
-          placeholder="Search tasks or lists"
-          value={query}
-          onChange={(ev) => search(ev.target.value)}
-        />
-        <div className="tabs">
-          {["All", "Today", "Upcoming", "Unscheduled", "Done"].map((n) => (
-            <button
-              key={n}
-              className={n === filter ? "selected" : ""}
-              onClick={() => filterBy(n)}
-            >
-              {n}
-            </button>
-          ))}
-        </div>
-        {filtered.length ? filtered.map(taskRow) : empty("Task", "Add a task")}
-      </article>
-    ),
-    Calendar: (
-      <article>
-        <div className="tabs">
-          {["Month", "Week", "Day"].map((n) => (
-            <button
-              key={n}
-              className={cal === n ? "selected" : ""}
-              onClick={() => mode(n)}
-            >
-              {n}
-            </button>
-          ))}
-        </div>
-        {cal !== "Day" && (
-          <div className="calendar">
-            {scheduleDates.slice(0, 7).map((d) => (
-              <small key={d}>{fmt(d, "EEE")}</small>
-            ))}
-            {scheduleDates.map((d) => {
-              const items = [...tasks, ...events].filter(
-                (t) => t.day === d || t.blockDay === d,
-              );
-              return (
-                <button
-                  key={d}
-                  className={
-                    (d === day ? "chosen " : "") +
-                    (day.slice(0, 7) === d.slice(0, 7) ? "" : "dim")
-                  }
-                  onClick={() => pick(d)}
-                >
-                  {fmt(d, "d")}
-                  {items.length > 0 && (
+              ))}
+            </div>
+          )}
+        </section>
+        <div className="cards">
+          {widgets.map(({ name, wide, hidden }) => {
+            if (hidden || !cards[name]) return null;
+            const [kind, target, content] = cards[name];
+            return (
+              <article key={name} className={wide ? "wide" : ""}>
+                <header>
+                  <button onClick={() => goto(target)}>
+                    <h2>{name}</h2>
+                    <ChevronRight />
+                  </button>
+                  {name === "Priorities" && (
                     <small>
-                      {items.length} · {items[0].title}
+                      {priorities.filter((e) => e.done).length} of{" "}
+                      {priorities.length} done
                     </small>
                   )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <h2>{fmt(day, "EEEE, MMM d")}</h2>
-        {plan.map(eventRow)}
-        {due
-          .filter((t) => !t.time || (t.blockDay && t.blockDay !== day))
-          .map(taskRow)}
-        {empty("Event", "Add event")}
-      </article>
+                  <button
+                    className="ml-auto"
+                    aria-label={"Add " + kind}
+                    onClick={() => open(kind)}
+                  >
+                    <Plus />
+                  </button>
+                </header>
+                {content}
+              </article>
+            );
+          })}
+          {widgets.every((w) => w.hidden) && (
+            <p>Use Edit layout to restore widgets.</p>
+          )}
+        </div>
+        <article className="outlook">
+          <button
+            onClick={() => {
+              goto("Tasks");
+              filterBy("Overdue");
+            }}
+          >
+            <strong>Overdue · {late.length}</strong>
+            <small>
+              {late[0]
+                ? fmtDay(late[0].day) + " · " + late[0].title
+                : "All caught up"}
+            </small>
+          </button>
+          <button
+            onClick={() => {
+              pick(tomorrow);
+              goto("Calendar");
+              mode("Day");
+            }}
+          >
+            <strong>
+              Tomorrow ·{" "}
+              {
+                schedule.filter(
+                  (e) => !e.done && (e.day === tomorrow || occurs(e, tomorrow)),
+                ).length
+              }
+            </strong>
+            <small>
+              {agenda(schedule, tomorrow).find((e) => !e.done)?.title ||
+                tasks.find((t) => !t.done && t.day === tomorrow)?.title ||
+                "Nothing scheduled"}
+            </small>
+          </button>
+          <button
+            onClick={() => {
+              goto("Tasks");
+              filterBy("Upcoming");
+            }}
+          >
+            <strong>Upcoming deadlines</strong>
+            <small>
+              {ahead
+                .slice(0, 3)
+                .map((t) => fmtDay(t.day) + " · " + t.title)
+                .join(" / ") || "No upcoming tasks"}
+            </small>
+          </button>
+        </article>
+      </>
+    ),
+    Tasks: (
+      <TaskList
+        names={names}
+        capture={() => open("Task", "")}
+        key={filter}
+        tasks={tasks}
+        today={today}
+        initial={filter}
+        row={taskRow}
+        batch={batch}
+        local={!cloud}
+      />
+    ),
+    Calendar: (
+      <Schedule
+        entries={schedule}
+        week={week}
+        first={first}
+        day={day}
+        cal={cal}
+        mode={mode}
+        pick={pick}
+        zone={zoneLabel}
+        eventRow={eventRow}
+        taskRow={taskRow}
+        add={empty("Event", "Add event")}
+        move={async (e, d) => {
+          if (e.kind === "Event") await save({ ...e, day: d });
+          else if (e.time) await save({ ...e, blockDay: d });
+          else await save({ ...e, day: d });
+        }}
+      />
     ),
     Goals: (
       <article>
@@ -892,6 +1019,22 @@ function App({ user }: { user: string }) {
         : status;
   const display = profile.title || "there";
   const action = () => open(mainKind[screen] || "Task");
+  useEffect(() => {
+    function capture(ev: KeyboardEvent) {
+      if (
+        (ev.metaKey || ev.ctrlKey) &&
+        ev.key.toLowerCase() === "k" &&
+        !panel &&
+        !editing &&
+        !review
+      ) {
+        ev.preventDefault();
+        open("Task");
+      }
+    }
+    window.addEventListener("keydown", capture);
+    return () => window.removeEventListener("keydown", capture);
+  }, [panel, editing, review, day]);
   const signout = async () => {
     await db.syncing;
     if (pending) return tell("Sync or resolve pending changes first.");
@@ -904,6 +1047,7 @@ function App({ user }: { user: string }) {
       }
     }
     localStorage.removeItem(cacheKey);
+    localStorage.removeItem("dayvale-alerts-" + user);
     await db.rows.clear();
     for (const k of Object.keys(localStorage))
       if (k.startsWith("draft-" + user + "-")) localStorage.removeItem(k);
@@ -987,6 +1131,16 @@ function App({ user }: { user: string }) {
               {cloud ? <Cloud /> : <HardDrive />}
               <span>{localStatus}</span>
             </button>
+            {screen !== "Today" && screen !== "Tasks" && (
+              <button
+                className="capture"
+                title="Quick capture (⌘/Ctrl K)"
+                aria-label="Quick capture"
+                onClick={() => open("Task")}
+              >
+                <CheckSquare size={18} />
+              </button>
+            )}
             <button
               className="primary"
               aria-label={
@@ -1017,15 +1171,23 @@ function App({ user }: { user: string }) {
                   {day !== today
                     ? fmt(day, "EEEE, MMMM d")
                     : hour >= 17
-                      ? countLabel(due.filter((t) => t.done).length, "task") +
-                        " completed today"
+                      ? countLabel(
+                          tasks.filter(
+                            (t) =>
+                              t.done &&
+                              t.completedAt &&
+                              wallClock(new Date(t.completedAt), zoneLabel)
+                                .day === today,
+                          ).length,
+                          "task",
+                        ) + " completed today"
                       : countLabel(
                           due.filter((t) => !t.done).length,
                           "open task",
                         ) +
                         " · " +
                         countLabel(
-                          events.filter((e) => e.day === day).length,
+                          events.filter((e) => occurs(e, day)).length,
                           "event",
                         ) +
                         " today"}
@@ -1041,7 +1203,9 @@ function App({ user }: { user: string }) {
                     >
                       <span>{fmt(d, "EEE")}</span>
                       <b>{fmt(d, "d")}</b>
-                      {[...tasks, ...events].some((t) => t.day === d) && <i />}
+                      {schedule.some((t) => t.day === d || occurs(t, d)) && (
+                        <i />
+                      )}
                     </button>
                   ),
                 )}
@@ -1061,11 +1225,13 @@ function App({ user }: { user: string }) {
           ) : (
             <h1 className="pageTitle">{screen}</h1>
           )}
-          {reminder && (
-            <button className="row" onClick={() => edit(reminder)}>
-              <Clock3 /> {time(reminder.time)} · {reminder.title}
-            </button>
-          )}
+          <Reminders
+            entries={schedule}
+            now={now}
+            zone={zoneLabel}
+            user={user}
+            edit={edit}
+          />
           {body[screen]}
         </div>
       </main>
@@ -1082,6 +1248,29 @@ function App({ user }: { user: string }) {
           More
         </button>
       </footer>
+      {review && (
+        <Review
+          mode={review}
+          tasks={tasks}
+          day={day}
+          first={first}
+          zone={zoneLabel}
+          week={week}
+          today={today}
+          habits={habits}
+          goals={goals}
+          close={() => setReview(undefined)}
+          batch={batch}
+          reflect={() => {
+            setReview(undefined);
+            open("Journal");
+          }}
+          create={(goal) => {
+            setReview(undefined);
+            edit({ ...fresh("Task", shift(first, 7)), goalId: goal.id });
+          }}
+        />
+      )}
       {panel === "Menu" && (
         <Modal title="Dayvale" close={() => show("")}>
           <nav>{nav}</nav>
@@ -1154,7 +1343,8 @@ function App({ user }: { user: string }) {
       {panel === "Settings" && (
         <Modal title="Planner settings" close={() => show("")}>
           <p>
-            {localStatus} {pending ? " · " + pending + " pending" : ""}
+            {cloud ? "Account workspace" : "Local workspace"} · {localStatus}{" "}
+            {pending ? " · " + pending + " pending" : ""}
           </p>
           {cloud && (
             <div className="line">
@@ -1213,6 +1403,9 @@ function App({ user }: { user: string }) {
                 week: Number(f.get("week")),
                 zone: String(f.get("zone")),
                 quiet: f.has("quiet"),
+                priorityNames: names.map(
+                  (n, i) => String(f.get("p" + i)).trim() || n,
+                ),
               });
               show("");
             }}
@@ -1255,6 +1448,16 @@ function App({ user }: { user: string }) {
               />
               Quiet mode
             </label>
+            <details className="levels">
+              <summary>Priority labels</summary>
+              {names.map((name, i) => (
+                <label key={i}>
+                  P{i + 1}
+                  {i === 4 ? " · Highest" : ""}
+                  <input maxLength={24} name={"p" + i} defaultValue={name} />
+                </label>
+              ))}
+            </details>
             <button className="primary">Save settings</button>
           </form>
           <hr />
@@ -1276,6 +1479,9 @@ function App({ user }: { user: string }) {
       )}
       {editing && panel !== "Share" && (
         <Editor
+          names={names}
+          schedule={schedule}
+          goals={goals}
           initial={editing}
           row={find(editing)}
           close={() => edit(undefined)}
