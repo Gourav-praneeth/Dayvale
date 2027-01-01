@@ -39,7 +39,7 @@ flowchart TD
 ## Failure boundaries
 
 - Offline personal edits persist locally. Shared edits require connectivity. The next successful read reconciles lost access. Disconnected copies can remain visible.
-- Concurrent independent fields may merge. Same-field conflicts remain available in Settings. A rejected write can still block later work. See [Phase 4](ROADMAP.md).
+- Concurrent independent fields may merge. Same-field conflicts remain available in Settings. The queue isolates rejected entries and keeps transient failures pending. Each browser uses a Web Lock per account to serialize refreshes across tabs. An acknowledgement only clears the operation it confirms. See [Phase 4](ROADMAP.md).
 - Object writes and SQL commits are separate. Interrupted uploads can leave orphaned files. Database recovery must account for the corresponding bucket.
 - The original Planner.html owns separate browser data. Only an explicit JSON import crosses that boundary.
 

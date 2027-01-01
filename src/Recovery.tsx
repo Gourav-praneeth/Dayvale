@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArchiveRestore, Download, Trash2 } from "lucide-react";
 import {
   backup,
+  stableId,
   parseBackup,
   prepare,
   preview,
@@ -79,8 +80,11 @@ export function Recovery({
       wait(false);
     }
   }
-  function download() {
-    const data = backup(rows, profile);
+  async function download() {
+    const data = {
+      ...backup(rows, profile),
+      workspace: await stableId("workspace", db.account),
+    };
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
       new Blob([JSON.stringify(data)], { type: "application/json" }),

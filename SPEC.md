@@ -16,8 +16,15 @@ The following requirements describe the current local planner and the implemente
 | Recovery  | Reject invalid imports and stale previews before writing. Re-import the same backup without duplicates. Offer local Undo for 12 seconds and Trash for 30 days.                                                      |
 | Sharing   | Approved members may view or edit an individual grant. Only the owner can delete, grant or revoke. Profiles cannot be shared.                                                                                       |
 
+## Synchronization
+
+- A rejected entry must remain editable without holding up unrelated writes. Offline changes survive authentication failure and account switches. Refuse to clear an account with pending changes or drafts.
+- Review both sides of conflicting edits after reload. Keep unsynced work until the service confirms a write or the user explicitly discards it. Recheck grants even for unchanged versions.
+- Completing one private occurrence on two devices creates one successor. A fourth pin and a second journal for one date remain recoverable locally. Accept only three pins and one journal per owner and date on the service.
+- Preserve identity on a tagged same-account restore. Across accounts remap linked IDs consistently so repeating an import creates no duplicates.
+
 ## Release checks
 
 Use [the testing guide](docs/TESTING.md) to reproduce Sunday planning, restore into a blank profile and simulate two devices. Keep older backup versions readable. Verify keyboard navigation, visible focus, narrow layouts and offline reopening for UI changes.
 
-See the [roadmap](ROADMAP.md) for outstanding work, including cross-device schedule enforcement, cloud recovery and background notifications.
+See the [roadmap](ROADMAP.md) for outstanding work, including cloud recovery and background notifications.

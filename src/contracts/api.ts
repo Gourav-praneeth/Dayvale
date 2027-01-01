@@ -14,6 +14,7 @@ export type Requests = {
   read: { known?: Record<string, number> };
   write: {
     payload: Entry;
+    successor?: Entry;
     operation: string;
     deleting: boolean;
     personal: boolean;
@@ -68,7 +69,14 @@ export function requestFor(action: string, b: unknown): Command {
   }
   if (
     action !== "write" ||
-    !only(b, ["payload", "operation", "base", "personal", "deleting"]) ||
+    !only(b, [
+      "payload",
+      "successor",
+      "operation",
+      "base",
+      "personal",
+      "deleting",
+    ]) ||
     !record(b.payload) ||
     !version(b.base) ||
     typeof b.personal !== "boolean" ||
@@ -78,10 +86,26 @@ export function requestFor(action: string, b: unknown): Command {
   )
     invalid();
   const payload = validate(b.payload as Entry);
+  const successor =
+    b.successor === undefined ? undefined : validate(b.successor as Entry);
+  if (
+    successor &&
+    (!b.personal ||
+      b.deleting ||
+      payload.kind !== "Task" ||
+      !payload.done ||
+      !payload.repeat ||
+      successor.kind !== "Task" ||
+      successor.source !== payload.id ||
+      successor.pin ||
+      successor.done)
+  )
+    invalid();
   return {
     action,
     body: {
       payload,
+      ...(successor ? { successor } : {}),
       base: b.base,
       operation: b.operation,
       personal: b.personal,

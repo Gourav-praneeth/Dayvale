@@ -66,6 +66,10 @@ export type Row = {
   dirty?: string;
   removed?: boolean;
   deletedAt?: number;
+  blocked?: string;
+  resolving?: boolean;
+  successor?: Entry;
+  waitingFor?: string;
   conflict?: boolean;
   remote?: Entry;
   updated?: string;
@@ -391,6 +395,15 @@ export function mergeChanges(
     ...Object.keys(local),
   ]) as Set<keyof Entry>) {
     if (equal(base[field], local[field]) || equal(local[field], remote[field]))
+      continue;
+    // Two devices can finish the same occurrence at different instants.
+    if (
+      field === "completedAt" &&
+      !base.done &&
+      local.done &&
+      remote.done &&
+      remote.completedAt
+    )
       continue;
     if (!equal(base[field], remote[field])) return;
     Object.assign(next, { [field]: local[field] });

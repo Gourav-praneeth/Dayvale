@@ -139,3 +139,30 @@ test("copying one changed occurrence preserves the entire linked series across r
     parseBackup(file([child, { ...task, source: child.id }]), "local"),
   );
 });
+test("workspace exports restore in place and isolate linked imports across accounts", async () => {
+  const goal = { ...fresh("Goal"), title: "Fitness" };
+  const parent = { ...task, goalId: goal.id };
+  const child = { ...parent, id: crypto.randomUUID(), source: parent.id };
+  const raw = JSON.stringify({
+    ...backup([parent, child, goal].map(row), { id: "a", title: "A" }),
+    workspace: await stableId("workspace", "a"),
+  });
+  const load = async (account) =>
+    prepare(await parseBackup(raw, account), account);
+  const a = await load("a"),
+    b = await load("b"),
+    c = await load("c");
+  assert.deepEqual(a.entries, [parent, child, goal]);
+  assert.notEqual(b.entries[0].id, parent.id);
+  assert.notEqual(b.entries[0].id, c.entries[0].id);
+  assert.equal(b.entries[1].source, b.entries[0].id);
+  assert.equal(b.entries[1].goalId, b.entries[2].id);
+  assert.equal(
+    preview(await load("b"), b.entries.map(row), "skip", false).writes.length,
+    0,
+  );
+  assert.notEqual(
+    (await prepare(await parseBackup(file([task]), "b"), "b")).entries[0].id,
+    task.id,
+  );
+});

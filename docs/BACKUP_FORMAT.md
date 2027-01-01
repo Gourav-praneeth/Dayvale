@@ -28,6 +28,12 @@ A minimal valid v2 archive is shown below.
 
 Exports include active owned records, embedded goal photos and preferences such as layout, week start, time zone, priority labels and quiet mode. They exclude credentials, grants, other owners' records, Trash, drafts and device notification state. Save drafts and resolve conflicts before export.
 
+## Workspace identity
+
+New v2 exports add an optional `workspace` tag derived with `stableId("workspace", account)`. This pseudonymous value can link exports and is never proof of ownership. A matching destination preserves the original IDs. Another workspace receives deterministic destination IDs for entries, source links and goal references. The preview identifies copies. Re-import the same archive to match those IDs again.
+
+Untagged archives retain their historical IDs in local mode. Account imports treat untagged archives as copies because the original account cannot be verified. Check the preview for older data that may have been imported before Phase 4.
+
 ## Verify a restore
 
 1. Parse and validate entries, counts, images and recurrence references. Reject repeated IDs and cycles. Do not partially apply a malformed file.

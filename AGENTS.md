@@ -1,6 +1,6 @@
 # Dayvale development instructions
 
-Dayvale is a local-first personal planner. The current milestone is Phase 3.5. Phase 4 covers simulated synchronization failures. Check [ROADMAP.md](ROADMAP.md) for scope before changing behavior.
+Dayvale is a local-first personal planner. Phase 4 covers locally simulated synchronization failures. Phase 5 requires separate authorization. Check [ROADMAP.md](ROADMAP.md) for scope before changing behavior.
 
 ## Start here
 

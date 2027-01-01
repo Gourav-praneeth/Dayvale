@@ -15,7 +15,7 @@ The [domain model](../src/model.ts) is authoritative for Entry, Row, Widget and 
 
 Dexie opens dayvale-ACCOUNT with a rows table indexed by id and dirty. Row wraps Entry as data with version, optional ownership and sharing metadata, dirty operation ID, baseData, conflict and remote copy. Local Trash uses removed and deletedAt. Expiry retains a minimal marker. Drafts, last export time and alert choices live outside the rows table.
 
-A global cloud item ID may collide across imports into different accounts. Cross-account copy handling remains Phase 4 work. Never assume a task-to-goal reference grants visibility.
+Optional blocked and resolving fields track retry state. A pending parent stores its successor snapshot. The child tracks waitingFor until acknowledgement or reconciliation. Existing rows need no migration. Account-specific imports remap global IDs and references using the [backup rules](BACKUP_FORMAT.md). Never assume a task-to-goal reference grants visibility.
 
 ## PostgreSQL
 
@@ -28,5 +28,7 @@ A global cloud item ID may collide across imports into different accounts. Cross
 | grants   | Item and recipient pair with view or edit permission.                                   |
 | receipts | Actor and operation pair records the committed version for replay.                      |
 | garbage  | Path of a replaced object awaiting post-commit deletion.                                |
+
+The service locks the owner schedule inside a transaction and checks active items for the same journal date, pin count and predecessor. Shared editor writes use the owner’s schedule. This service-level rule does not cover direct SQL. Phase 4 requires no new SQL migration.
 
 Generate reviewed migrations with npm run db:generate only for schema changes. Keep migration SQL, journal and snapshots together. Exercise the migration sequence with PGlite before proposing an authorized hosted migration. Managed Auth tables are external.

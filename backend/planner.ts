@@ -2,7 +2,8 @@ import { requestFor, type Responses } from "../src/contracts/api.ts";
 import { and, eq, or, isNotNull, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { members, grants, receipts, items, garbage } from "./schema.ts";
-import type { Entry } from "../src/model.ts";
+import { stableId } from "../src/backup.ts";
+import { nextTask, type Entry } from "../src/model.ts";
 export interface Files {
   put(path: string, data: string): Promise<void>;
   get(path: string): Promise<string>;
@@ -140,6 +141,13 @@ export async function planner<Q extends PgQueryResultHKT>(
   const { image, ...rest } = payload;
   if (image && payload.kind !== "Goal") invalid();
   const id = payload.id;
+  const child = body.successor;
+  if (
+    child &&
+    (child.id !== (await stableId("repeat", id)) ||
+      child.day !== nextTask(payload)?.day)
+  )
+    invalid();
   const result = await db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${me + operation},0))`,
@@ -173,6 +181,62 @@ export async function planner<Q extends PgQueryResultHKT>(
       )
         conflict();
     } else if (base !== 0) conflict();
+    // Serialize schedule decisions by owner, including writes from an editor.
+    const owner = item?.account ?? me;
+    if (!deleting && (payload.kind === "Journal" || payload.kind === "Task")) {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${owner},2))`,
+      );
+      const other = and(
+        eq(items.account, owner),
+        eq(items.removed, false),
+        sql`${items.id} <> ${id}`,
+      );
+      const count = async (condition: ReturnType<typeof sql>) => {
+        const [r] = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(items)
+          .where(and(other, condition));
+        return r!.n;
+      };
+      if (
+        payload.kind === "Journal" &&
+        (await count(
+          sql`${items.data}->>'kind'='Journal' and ${items.data}->>'day'=${payload.day}`,
+        ))
+      )
+        throw new Problem(
+          422,
+          "A reflection already exists for this date. Change the date or combine the texts.",
+        );
+      if (
+        payload.pin &&
+        (await count(
+          sql`${items.data}->>'kind'='Task' and ${items.data}->>'day'=${payload.day} and ${items.data}->>'pin'='true'`,
+        )) >= 3
+      )
+        throw new Problem(
+          422,
+          "Three priorities already exist. Unpin a task or change the date.",
+        );
+      if (
+        payload.source &&
+        (await count(sql`${items.data}->>'source'=${payload.source}`))
+      )
+        throw new Problem(
+          422,
+          "A repeat already exists. Save this occurrence as a separate task.",
+        );
+      if (child) {
+        if (await count(sql`${items.data}->>'source'=${id}`)) conflict();
+        const result = await tx
+          .insert(items)
+          .values({ id: child.id, account: owner, data: child })
+          .onConflictDoNothing()
+          .returning({ id: items.id });
+        if (!result.length) conflict();
+      }
+    }
     const version = (base || 0) + 1;
     let photo = null;
     if (image && !deleting) {

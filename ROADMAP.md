@@ -2,7 +2,7 @@
 
 ## Current milestone
 
-Phase 3.5 adds local developer checks, repository skills and contracts. Phase 4 is next. Keep Neon and Cloudflare disconnected until a separate decision authorizes Phase 5. See [verification](docs/TESTING.md) and [change history](CHANGELOG.md).
+Phase 4 is complete in local simulations. Keep Neon and Cloudflare disconnected until a separate decision authorizes Phase 5. See [verification](docs/TESTING.md) and [change history](CHANGELOG.md).
 
 ## Phase 1 · Core planner
 
@@ -35,15 +35,13 @@ The original baseline at 4f77605 captured the local planner, optional pilot serv
 
 ## Phase 4 · Make sync failures recoverable locally
 
-| Risk found in code                                                                                              | Proposed work                                                                                                                                                                                          | Acceptance test                                                                                                                                                                                |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Existing conflict counts drive status. Review still emphasizes title and notes.                                 | Derive status from remaining conflicts, pending writes and last successful refresh. Compare dates, steps, logs, settings, images and deletion state. Preserve both versions until resolution succeeds. | Edit the same checklist offline twice. Review survives reload and a failed retry.                                                                                                              |
-| The write loop stops on the first non-version error.                                                            | Separate temporary network and session failures from individual invalid records. Show blocked items, retry controls and the last successful sync.                                                      | One rejected entry stays recoverable while an unrelated valid edit uploads.                                                                                                                    |
-| Local successors have stable IDs. Journal uniqueness and the three-pin cap still need cross-device enforcement. | Give each series occurrence a stable identity. Make completion and successor creation recoverable together. Enforce cross-device rules in the service and reconcile imports.                           | Two offline devices complete one task, write on the same journal date and pin a fourth item. Reconnect in either order with one successor, both texts recoverable and no silent priority loss. |
-| Entry IDs are global while imports preserve source IDs.                                                         | Distinguish restoring the same account from copying into another. Map imported IDs per destination and update recurrence references.                                                                   | Import one backup into two isolated accounts. Each can edit independently and re-import without duplicates.                                                                                    |
-| Revocation, expired sessions and cached data can interact with pending edits.                                   | Add explicit reauthentication, account-switch and local-clear flows. Explain offline visibility and preserve unsynced personal work.                                                                   | Simulate expiry during save, revoke a grant while offline, reconnect and switch accounts. No prior account content appears in the next workspace.                                              |
+- [x] Compare device and remote fields, preserve both through failed resolution, and show pending work and the last successful refresh.
+- [x] Isolate rejected rows, replay lost acknowledgements, retry interrupted uploads and preserve edits made during a request.
+- [x] Commit private repeat completion and its deterministic successor together. Serialize schedule checks by owner. Retain conflicting journals and excess pins for explicit review.
+- [x] Distinguish same-workspace restores from destination-specific copies. Remap recurrence and goal links.
+- [x] Support reauthentication, switching, protected clearing, permission changes and offline revocation on reconnect.
 
-**Exit test** — Automate these cases in the existing model, PGlite and two-browser suites. Include replay after a lost response and a failed image upload. Retain the existing successful offline path.
+**Local exit test** — The [two-profile suite](tests/sync.mjs) exercises both reconnect orders against PGlite. [Database tests](tests/db.test.mjs) check upload rollback, receipts and access. [Backup tests](tests/backup.test.mjs) verify stable account mappings. Hosted execution remains a separate milestone.
 
 ## Phase 5 · Isolated staging and private pilot
 

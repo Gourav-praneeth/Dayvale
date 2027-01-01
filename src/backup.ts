@@ -79,7 +79,12 @@ export async function stableId(namespace: string, id: string) {
   ].join("-");
 }
 
-export type Archive = { entries: Entry[]; profile?: Entry; label: string };
+export type Archive = {
+  entries: Entry[];
+  profile?: Entry;
+  label: string;
+  workspace?: string;
+};
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 export async function parseBackup(
   raw: string,
@@ -176,7 +181,12 @@ export async function parseBackup(
   }
   if (x.dayvale === 2 && !same(counts(entries), x.counts))
     throw Error("Entry totals do not match this backup.");
-  return { entries, profile, label };
+  if (
+    x.workspace !== undefined &&
+    (typeof x.workspace !== "string" || !uuid.test(x.workspace))
+  )
+    throw Error("Invalid backup workspace.");
+  return { entries, profile, label, workspace: x.workspace };
 }
 
 export type Policy = "skip" | "replace" | "copy";
@@ -215,6 +225,31 @@ export function checkSchedule(entries: Entry[]) {
 
 // A private copy gets stable IDs so retries cannot generate more copies.
 export async function prepare(archive: Archive, account: string) {
+  // Untagged archives keep their original local behavior. Cloud imports
+  // default to a destination namespace unless the originating account matches.
+  const destination = await stableId("workspace", account);
+  if (
+    archive.workspace !== destination &&
+    (account !== "local" || archive.workspace)
+  ) {
+    const ids = new Map<string, string>();
+    for (const e of archive.entries) {
+      for (const key of [e.id, e.source, e.goalId])
+        if (key && !ids.has(key))
+          ids.set(key, await stableId("import:" + account, key));
+    }
+    archive = {
+      ...archive,
+      label: archive.label + " · Private copies for this workspace",
+      entries: archive.entries.map((e) => ({
+        ...e,
+        id: ids.get(e.id)!,
+        ...(e.source ? { source: ids.get(e.source) } : {}),
+        ...(e.goalId ? { goalId: ids.get(e.goalId) } : {}),
+      })),
+    };
+  } else if (archive.workspace)
+    archive = { ...archive, label: archive.label + " · Original workspace" };
   const copies = new Map<string, string>();
   for (const e of archive.entries)
     copies.set(e.id, await stableId("copy:" + account, e.id));

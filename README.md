@@ -1,4 +1,4 @@
-# Dayvale · Phase 3.5
+# Dayvale · Phase 4
 
 Dayvale is a personal planner built with React, TypeScript, Vite, Tailwind, Radix Dialog, Lucide, Motion and Dexie. The optional pilot backend targets Neon Auth, Lakebase Postgres, Drizzle, Neon Object Storage and a Cloudflare Pages Worker. The original Planner.html stays independent. The new app never reads its browser data directly.
 
@@ -36,6 +36,16 @@ Open [the local planner](http://127.0.0.1:4173). The preview runs until you stop
 - Events repeat as a single series. Editing or deleting affects every occurrence. Tasks generate the next occurrence on completion. Both offer daily, weekday, weekly, fortnightly, monthly and annual schedules with an optional inclusive end date. Calendar export creates a one-way .ics snapshot of the selected period with individual occurrences, titles and times. Timed tasks use their scheduled block date.
 - Reminders appear while the planner is open and update every 30 seconds or on focus. All due reminders are shown. Dismiss or snooze each occurrence for five minutes on this browser. For daylight-saving changes, ambiguous hours use their first occurrence and missing hours advance across the gap. Reminder dismissals and snoozes are device-specific and excluded from backups.
 - Local bulk actions, review routines and undo require local mode. Hosted behavior remains unverified. Run `npm run check:local` to exercise the offline Sunday-to-Monday planning scenario, calendar file export, keyboard editing, browser widths, timezone handling and prior recovery checks.
+
+## Phase 4 · Recovering from sync failures
+
+In an account workspace, open **Settings** to see the last successful refresh and pending count. **Sync now** retries network failures. For a blocked change, edit the entry or retry it individually. If another device filled the last priority slot, choose **Keep without pin** or move the task. If two reflections share a date, copy the text before combining them or change the blocked reflection's date.
+
+Review conflicting fields before choosing **Use device**, **Use cloud** or **Keep private copy**. The cloud choice discards the device edit after refreshing. A private copy receives a new ID and drops its pin and predecessor link. Device choices persist through retries. A copied reflection may still need a new date.
+
+**Sign in again** resumes the current account after expiry. Ordinary sign-out and account switching leave copies and pending work on the device. On a shared computer, save drafts, finish syncing and choose **Clear device and sign out** for each account you used. Offline shared copies may remain readable until the next complete refresh. Never rely on offline revocation.
+
+Run `npm run test:sync` to exercise these paths without provider credentials. The default local-only workspace has no account controls.
 
 ## Development and documentation
 

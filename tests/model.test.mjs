@@ -59,3 +59,25 @@ test("invalid dates and malformed checklists are rejected", () => {
   assert.throws(() => validate({ ...e, day: "2027-02-29" }));
   assert.throws(() => validate({ ...e, steps: [{}] }));
 });
+test("simultaneous completion keeps the accepted timestamp and independent edits", () => {
+  const base = { kind: "Task", day: "2027-01-01", title: "Daily", done: false };
+  const local = {
+    ...base,
+    done: true,
+    completedAt: "2027-01-01T11:00:00Z",
+    note: "Here",
+  };
+  const remote = { ...base, done: true, completedAt: "2027-01-01T10:00:00Z" };
+  assert.deepEqual(mergeChanges(base, local, remote), {
+    ...remote,
+    note: "Here",
+  });
+  assert.equal(
+    mergeChanges(
+      base,
+      { ...local, steps: [{ text: "A", done: true }] },
+      { ...remote, steps: [{ text: "B", done: false }] },
+    ),
+    undefined,
+  );
+});

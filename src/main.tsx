@@ -37,6 +37,7 @@ import { motion } from "motion/react";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
 import { Scene } from "./Scene";
+import { SyncReview } from "./SyncReview";
 import { Modal } from "./ui";
 import { Editor, feelings } from "./Editor";
 import { cacheKey, cloud, Planner, rpc } from "./store";
@@ -92,13 +93,28 @@ const fmt = (d: string, p: string) =>
 const time = (s?: string) =>
   s ? format(parseISO("2000-01-01T" + s), "h:mm a") : "All day";
 
+async function startSignIn(report: (message: string) => void) {
+  if (!cloud) return;
+  try {
+    const { error } = await cloud.signIn.social({
+      provider: "google",
+      callbackURL: location.origin + "/",
+    });
+    if (error) report(error.message || "Unable to start Google sign-in.");
+  } catch (e) {
+    report(String(e));
+  }
+}
+
 function Root() {
   const [user, userSet] = useState(cloud ? "" : "local"),
     [error, err] = useState("");
   useEffect(() => {
     if (!cloud) return;
     let cancelled = false;
+    let generation = 0;
     const restore = async () => {
+      const request = ++generation;
       const cached = localStorage.getItem(cacheKey);
       if (!navigator.onLine && cached) {
         userSet(cached);
@@ -106,20 +122,24 @@ function Root() {
       }
       try {
         const { data, error } = await cloud!.getSession();
-        if (cancelled) return;
+        if (cancelled || request !== generation) return;
         if (error) throw Error(error.message || "Unable to check session.");
         if (!data?.user) localStorage.removeItem(cacheKey);
+        else localStorage.setItem(cacheKey, data.user.id);
         userSet(data?.user?.id || "guest");
       } catch (e) {
-        if (!cancelled) {
+        if (!cancelled && request === generation) {
           err(String(e));
           userSet(navigator.onLine ? "guest" : cached || "guest");
         }
       }
     };
     const changed = (event: StorageEvent) => {
-      if (event.key === cacheKey && event.newValue !== event.oldValue)
-        void restore();
+      if (event.key === cacheKey && event.newValue !== event.oldValue) {
+        ++generation;
+        userSet("guest");
+        if (event.newValue && navigator.onLine) void restore();
+      }
     };
     const reconnect = () => void restore();
     reconnect();
@@ -140,23 +160,11 @@ function Root() {
           <img src="/mark.svg" width="45" />
           <h1>Dayvale</h1>
           <p>
-            Sign in with the Google account approved for your private planner.
+            {new URLSearchParams(location.search).has("switch")
+              ? "Choose another approved Google account. Your previous planner stays separate on this device."
+              : "Sign in with the Google account approved for your private planner."}
           </p>
-          <button
-            className="primary"
-            onClick={async () => {
-              try {
-                const { error } = await cloud!.signIn.social({
-                  provider: "google",
-                  callbackURL: location.origin + "/",
-                });
-                if (error)
-                  err(error.message || "Unable to start Google sign-in.");
-              } catch (e) {
-                err(String(e));
-              }
-            }}
-          >
+          <button className="primary" onClick={() => startSignIn(err)}>
             Continue with Google
           </button>
           {error}
@@ -242,7 +250,7 @@ function App({ user }: { user: string }) {
   const tomorrow = shift(day, 1);
   const finished = due.filter((t) => t.done).length;
   const reflection = journal.find((e) => e.day === day);
-  const conflict = (rows || []).filter((r) => r.conflict);
+  const issues = (rows || []).filter((r) => r.conflict || r.blocked);
   const pending = rows?.filter((r) => r.dirty).length || 0;
   const [connected, connect] = useState(!cloud);
   useEffect(() => {
@@ -344,6 +352,7 @@ function App({ user }: { user: string }) {
     await db.save(e, remove);
   };
   useEffect(() => {
+    db.paused = false;
     void db.cleanup();
     const cleanup = setInterval(() => void db.cleanup(), 3600000);
     db.notify = () => setStatus(db.status);
@@ -374,6 +383,7 @@ function App({ user }: { user: string }) {
       window.removeEventListener("online", sync);
       window.removeEventListener("offline", sync);
       window.removeEventListener("focus", sync);
+      db.paused = true;
       db.notify = () => {};
     };
   }, [db]);
@@ -501,9 +511,8 @@ function App({ user }: { user: string }) {
         "Reopened · " + t.title,
       );
     }
-    const next = !t.done && (await successor(t));
-    await save(completed);
-    if (next) await save(next);
+    const next = t.done ? undefined : await successor(t);
+    await db.save(completed, false, next);
     if (!t.done && !profile.quiet) tell("Completed · " + t.title);
   };
   const nav = sections.map((s, i) => {
@@ -1022,13 +1031,16 @@ function App({ user }: { user: string }) {
     Habits: "Habit",
     Journal: "Journal",
   };
-  const localStatus = conflict.length
-    ? "Review needed"
-    : !online && cloud
-      ? "Offline"
-      : pending && status === "Synced"
-        ? "Saved on this device"
-        : status;
+  const localStatus =
+    status === "Sign in again"
+      ? status
+      : issues.length
+        ? "Review needed"
+        : !online && cloud
+          ? "Offline"
+          : pending && status === "Synced"
+            ? "Saved on this device"
+            : status;
   const display = profile.title || "there";
   const action = () => open(mainKind[screen] || "Task");
   useEffect(() => {
@@ -1047,24 +1059,51 @@ function App({ user }: { user: string }) {
     window.addEventListener("keydown", capture);
     return () => window.removeEventListener("keydown", capture);
   }, [panel, editing, review, day]);
-  const signout = async () => {
-    await db.syncing;
-    if (pending) return tell("Sync or resolve pending changes first.");
-    if (!confirm("Clear local copies and sign out?")) return;
-    if (cloud) {
+  const [accountError, setAccountError] = useState("");
+  const signout = async (clear = false, switchAccount = false) => {
+    if (
+      !cloud ||
+      !confirm(
+        clear
+          ? "Clear saved planner copies on this device and sign out? Pending changes and drafts must be saved first."
+          : switchAccount
+            ? "Switch Google accounts? This account’s copies and pending edits stay on this device."
+            : "Sign out and keep this account’s data on this device? Sign back in with the same account to resume pending work.",
+      )
+    )
+      return;
+    db.paused = true;
+    try {
+      await db.syncing;
+      if (clear) await navigator.locks.request(db.name, () => db.clearCopies());
       const { error } = await cloud.signOut();
-      if (error) {
-        tell(error.message || "Sign-out failed");
-        return;
-      }
+      if (error) throw Error(error.message || "Sign-out failed");
+      localStorage.removeItem(cacheKey);
+      location.replace(switchAccount ? "/?switch=1" : "/");
+    } catch (e) {
+      db.paused = false;
+      setAccountError(String(e));
     }
-    localStorage.removeItem(cacheKey);
-    localStorage.removeItem("dayvale-alerts-" + user);
-    await db.rows.clear();
-    for (const k of Object.keys(localStorage))
-      if (k.startsWith("draft-" + user + "-")) localStorage.removeItem(k);
-    location.replace("/");
   };
+  const accountActions = (
+    <div className="sync-actions">
+      <button onClick={() => db.refresh()}>Sync now</button>
+      {status === "Sign in again" && (
+        <button onClick={() => startSignIn(setAccountError)}>
+          Sign in again
+        </button>
+      )}
+      <button onClick={() => signout()}>Sign out</button>
+      <button onClick={() => signout(false, true)}>Switch account</button>
+      <button onClick={() => signout(true)}>Clear device and sign out</button>
+      <p>
+        Offline copies, including shared items, remain on this device until
+        cleared. Reconnect to check access. Sign back in with the same account
+        to resume pending changes.
+      </p>
+      {accountError && <p role="alert">{accountError}</p>}
+    </div>
+  );
   const [lastShared, remember] = useState("");
   useEffect(() => {
     if (!editing || !rows || !cloud) return;
@@ -1088,8 +1127,7 @@ function App({ user }: { user: string }) {
         <article>
           <h2>Private planner</h2>
           <p>{status}</p>
-          <button onClick={() => db.refresh()}>Retry</button>
-          <button onClick={signout}>Sign out</button>
+          {accountActions}
         </article>
       </div>
     );
@@ -1363,67 +1401,47 @@ function App({ user }: { user: string }) {
             {pending ? " · " + pending + " pending" : ""}
           </p>
           {cloud && (
-            <div className="line">
-              <button onClick={() => db.refresh()}>Sync now</button>
-              <button onClick={signout}>Sign out</button>
-            </div>
+            <>
+              <p>
+                Last successful refresh ·{" "}
+                {db.lastSync ? new Date(db.lastSync).toLocaleString() : "Never"}
+              </p>
+              {status !== localStatus && status !== "Synced" && (
+                <p role="status">{status}</p>
+              )}
+              {accountActions}
+              {issues.map((r) => (
+                <SyncReview
+                  key={r.id}
+                  db={db}
+                  row={r}
+                  edit={() => {
+                    show("");
+                    edit(r.data);
+                  }}
+                />
+              ))}
+            </>
           )}
-          {conflict.map((r) => (
-            <div key={r.id}>
-              <h3>Review changes</h3>
-              <p>
-                Device · {r.data.title} {r.data.note}
-              </p>
-              <p>
-                Cloud · {r.remote?.title || "Deleted"} {r.remote?.note}
-              </p>
-              <button
-                onClick={async () => {
-                  if (
-                    confirm(
-                      "Discard the device version and use the cloud copy?",
-                    )
-                  ) {
-                    await db.rows.delete(r.id);
-                    await db.refresh();
-                  }
-                }}
-              >
-                Use cloud
-              </button>
-              <button
-                onClick={async () => {
-                  if (r.data.kind === "Profile") {
-                    if (!confirm("Keep the cloud settings?")) return;
-                  } else
-                    await db.save({
-                      ...r.data,
-                      id: crypto.randomUUID(),
-                      title: r.data.title + " (copy)",
-                    });
-                  await db.rows.delete(r.id);
-                  await db.refresh();
-                }}
-              >
-                Keep private copy
-              </button>
-            </div>
-          ))}
           <form
             onSubmit={async (ev) => {
               ev.preventDefault();
               const f = new FormData(ev.currentTarget);
-              await save({
-                ...profile,
-                title: String(f.get("name")).trim(),
-                week: Number(f.get("week")),
-                zone: String(f.get("zone")),
-                quiet: f.has("quiet"),
-                priorityNames: names.map(
-                  (n, i) => String(f.get("p" + i)).trim() || n,
-                ),
-              });
-              show("");
+              try {
+                await save({
+                  ...profile,
+                  title: String(f.get("name")).trim(),
+                  week: Number(f.get("week")),
+                  zone: String(f.get("zone")),
+                  quiet: f.has("quiet"),
+                  priorityNames: names.map(
+                    (n, i) => String(f.get("p" + i)).trim() || n,
+                  ),
+                });
+                show("");
+              } catch (e) {
+                setAccountError(String(e));
+              }
             }}
           >
             <label>
