@@ -6,7 +6,7 @@ Phase 4 is complete in local simulations. Keep Neon and Cloudflare disconnected 
 
 ## Phase 1 · Core planner
 
-The original baseline at 4f77605 captured the local planner, optional pilot service and legacy HTML. The historical seven-test result predates recovery, scheduling and contract checks. Current tests are listed in the verification guide.
+The original baseline at 5d0803d captured the local planner, optional pilot service and legacy HTML. The historical seven-test result predates recovery, scheduling and contract checks. Current tests are listed in the verification guide.
 
 ## Phase 2 · Local data protection
 
