@@ -1,0 +1,172 @@
+import { mergeChanges, validate } from "./model";
+import Dexie, { type Table } from "dexie";
+import { createAuthClient } from "@neon/auth";
+import type { Entry, Row } from "./model";
+const url = import.meta.env.VITE_NEON_AUTH_URL;
+export const cloud = url ? createAuthClient(url) : null;
+export const cacheKey = "dayvale-active-" + url;
+export async function rpc(account: string, name: string, args = {}) {
+  if (!cloud || !navigator.onLine)
+    throw Error("Connect to the internet to continue.");
+  const { data, error } = await cloud.token();
+  if (error || !data?.token) throw Error("Sign in again to sync.");
+  const response = await fetch("/api/" + name, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + data.token,
+      "X-Dayvale-Account": account,
+    },
+    body: JSON.stringify(args),
+    cache: "no-store",
+  });
+  if (!response.headers.get("content-type")?.includes("application/json"))
+    throw Error("Planner API unavailable. Start the Pages Worker.");
+  const result = await response.json();
+  if (!response.ok) throw Error(result.message || "Sync failed");
+  return result;
+}
+export class Planner extends Dexie {
+  rows!: Table<Row, string>;
+  account: string;
+  syncing?: Promise<void>;
+  status = "Opening…";
+  notify = () => {};
+  constructor(account: string) {
+    super("dayvale-" + account);
+    this.account = account;
+    this.version(1).stores({ rows: "id,dirty" });
+  }
+  report(s: string) {
+    this.status = s;
+    this.notify();
+  }
+  async save(e: Entry, removed = false, force = false) {
+    validate(e);
+    const r = await this.rows.get(e.id);
+    if (r?.conflict && !force)
+      throw Error("Resolve this conflict in Settings first.");
+    if (r?.shared) {
+      if (r.role === "view") throw Error("View only");
+      await rpc(this.account, "write", {
+        payload: e,
+        base: r.version,
+        operation: crypto.randomUUID(),
+        deleting: removed,
+        personal: false,
+      });
+      await this.syncing;
+      await this.refresh();
+      return;
+    }
+    await this.rows.put({
+      id: e.id,
+      data: e,
+      baseData: r?.baseData || r?.data,
+      version: r?.version || 0,
+      removed,
+      dirty: cloud ? crypto.randomUUID() : undefined,
+    });
+    if (cloud) {
+      await this.syncing;
+      void this.refresh();
+    }
+  }
+  async refresh() {
+    if (!cloud) return this.report("On this device");
+    if (this.syncing) return this.syncing;
+    this.syncing = this.pull()
+      .catch((e) => this.report(e.message))
+      .finally(() => {
+        this.syncing = undefined;
+      });
+    return this.syncing;
+  }
+  async pull() {
+    if (!navigator.onLine) return this.report("Offline");
+    this.report("Syncing");
+    const stale = new Set<string>();
+    for (const row of await this.rows.where("dirty").above("").toArray()) {
+      if (row.conflict) continue;
+      try {
+        const version = await rpc(this.account, "write", {
+          payload: row.data,
+          base: row.version,
+          operation: row.dirty,
+          deleting: !!row.removed,
+          personal: true,
+        });
+        await this.rows
+          .where("id")
+          .equals(row.id)
+          .modify((r) => {
+            r.version = version;
+            if (r.dirty === row.dirty) {
+              delete r.dirty;
+              delete r.baseData;
+            } else r.baseData = row.data;
+          });
+      } catch (e) {
+        if (String(e).includes("Version conflict")) stale.add(row.id);
+        else throw e;
+      }
+    }
+    const cache = await this.rows.toArray();
+    const known = Object.fromEntries(
+      cache.filter((r) => !r.dirty && !r.removed).map((r) => [r.id, r.version]),
+    );
+    const remote: Row[] = await rpc(this.account, "read", { known });
+    const cached = new Map(cache.map((r) => [r.id, r.data]));
+    for (const entry of remote) {
+      if (!entry.data && known[entry.id] === entry.version)
+        entry.data = cached.get(entry.id)!;
+      if (entry.id !== entry.data.id) throw Error("Invalid remote ID");
+      validate(entry.data);
+    }
+    let retry = false;
+    const now = new Date().toLocaleString();
+    const map = new Map(remote.map((r) => [r.id, r]));
+    await this.transaction("rw", this.rows, async () => {
+      for (const r of await this.rows.toArray()) {
+        const incoming = map.get(r.id);
+        if (r.dirty) {
+          map.delete(r.id);
+          if (
+            stale.has(r.id) &&
+            r.baseData &&
+            incoming &&
+            !incoming.shared &&
+            !r.removed
+          ) {
+            const data = mergeChanges(r.baseData, r.data, incoming.data);
+            if (data) {
+              await this.rows.put({
+                ...r,
+                data,
+                version: incoming.version,
+                baseData: incoming.data,
+                dirty: crypto.randomUUID(),
+              });
+              retry = true;
+              continue;
+            }
+          }
+          if (stale.has(r.id) || r.conflict)
+            await this.rows.put({
+              ...r,
+              conflict: true,
+              remote: incoming?.data,
+              version: incoming?.version || r.version,
+              shared: incoming?.shared,
+            });
+        } else if (!incoming) await this.rows.delete(r.id);
+      }
+      await this.rows.bulkPut(
+        [...map.values()].map((r) => ({ ...r, updated: now })),
+      );
+    });
+    if (retry) setTimeout(() => this.refresh(), 100);
+    localStorage.setItem(cacheKey, this.account);
+    this.report(stale.size ? "Review needed" : "Synced");
+  }
+}
